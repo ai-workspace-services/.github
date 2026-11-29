@@ -283,6 +283,14 @@ modules:
         guard: {require_login: true, roles: [admin, operator]}
         redirect: {unauthenticated: /login, forbidden: /panel}
         sidebar: {section: admin, order: 12, hidden: true}
+      - id: ops-tracing
+        path: /panel/ops/tracing
+        label: 链路追踪热开关
+        description: 运营工作台子模块
+        match: startsWith
+        guard: {require_login: true, roles: [admin]}
+        redirect: {unauthenticated: /login, forbidden: /panel}
+        sidebar: {section: admin, order: 12, hidden: true}
 
   - id: portal.builtin.infra
     owner_repo: ai-workspace-services/portal

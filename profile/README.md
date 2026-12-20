@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://console.svc.plus"><img src="https://img.shields.io/badge/Console-SVC%2B-0B5C7A?style=for-the-badge" alt="Console" /></a>
   <a href="https://github.com/ai-workspace-services"><img src="https://img.shields.io/badge/GitHub-Organization-181717?style=for-the-badge&logo=github" alt="GitHub Organization" /></a>
-  <a href="https://github.com/ai-workspace-services?tab=repositories"><img src="https://img.shields.io/badge/Public%20Repos-10-2F855A?style=for-the-badge" alt="Public Repositories" /></a>
+  <a href="https://github.com/ai-workspace-services?tab=repositories"><img src="https://img.shields.io/badge/Public%20Repos-17-2F855A?style=for-the-badge" alt="Public Repositories" /></a>
   <a href="#-quick-start"><img src="https://img.shields.io/badge/Self--Host-Deployment%20Guide-blue?style=for-the-badge&logo=gnubash&logoColor=white" alt="Self-Host deployment guide" /></a>
   <a href="https://github.com/ai-workspace-services/accounts"><img src="https://img.shields.io/badge/Auth-GitHub%20%7C%20Google%20OAuth-black?style=for-the-badge&logo=openid&logoColor=white" alt="OAuth" /></a>
 </p>
@@ -157,20 +157,33 @@ See the [guide and existing V2/V3/V4 records](../docs/control-plane-deployment-a
 
 ---
 
-## 📦 Repositories (10)
+## 📦 Repositories
 
-| Repository | Type | Description |
-| :--- | :--- | :--- |
-| [`portal`](https://github.com/ai-workspace-services/portal) | `Control Panel` | Open cloud control panel — "escape pods" from vendor lock-in |
-| [`accounts`](https://github.com/ai-workspace-services/accounts) | `Identity & Auth` | Production-ready auth, MFA and agent coordination; core of svc.plus |
-| [`billing-service`](https://github.com/ai-workspace-services/billing-service) | `Billing` | Billing and subscriptions |
-| [`content-service`](https://github.com/ai-workspace-services/content-service) | `Content API` | Content management and delivery |
-| [`edge-gateway`](https://github.com/ai-workspace-services/edge-gateway) | `Edge Ingress` | Edge ingress gateway |
-| [`frontend-router`](https://github.com/ai-workspace-services/frontend-router) | `Routing` | Frontend routing and multi-site dispatch |
-| [`ai-aggregator-gateway`](https://github.com/ai-workspace-services/ai-aggregator-gateway) | `AI Gateway` | AI aggregator contracts, adapters and Home-Lab bundle |
-| [`postgresql`](https://github.com/ai-workspace-services/postgresql) | `Database & Vector` | PostgreSQL + vector search + Chinese tokenization + queue |
-| [`knowledge`](https://github.com/ai-workspace-services/knowledge) | `Knowledge Base` | Engineering guides, articles and workshop docs |
-| [`.github`](https://github.com/ai-workspace-services/.github) | `Org Profile & CI` | Org profile, setup script and release automation |
+The `ai-workspace-services` organization hosts the Shipyard implementation. We will stabilize the Keel core contracts and plugin specification here before gradually establishing an independent Shipyard open-source community.
+
+Use the proposed Shipyard architecture to locate implementations. Existing services host the Keel contracts. Accounts also handles parts of Ledger and Passbook.
+
+| Shipyard | Repository | Current responsibility |
+| --- | --- | --- |
+| Deck | [`portal`](https://github.com/ai-workspace-services/portal) | Product sites, console and same-origin proxy |
+| Deck | [`portal-public-config`](https://github.com/ai-workspace-services/portal-public-config) | Public configuration and overview fallback |
+| Crew | [`accounts`](https://github.com/ai-workspace-services/accounts) | Identity, team APIs, Stripe checkout and entitlement writes |
+| Ledger | [`billing-service`](https://github.com/ai-workspace-services/billing-service) | Usage snapshots, minute deltas and replay-safe accounting |
+| Beacon | [`marketing-email-service`](https://github.com/ai-workspace-services/marketing-email-service) | Campaigns, onboarding and email preferences |
+| Logbook | [`knowledge`](https://github.com/ai-workspace-services/knowledge) | Source content, whitepapers and guides |
+| Logbook | [`content-service`](https://github.com/ai-workspace-services/content-service) | Documentation delivery API |
+| Logbook | [`ebooks`](https://github.com/ai-workspace-services/ebooks) | Book sources and publishing tools |
+| Cargo | [`distribution`](https://github.com/ai-workspace-services/distribution) | Multi-platform package catalogs and delivery |
+| XConnect | [`xconnect-controller`](https://github.com/ai-workspace-services/xconnect-controller) | Overlay and agent control plane |
+| XWorkmate | [`task-session-orchestrator`](https://github.com/ai-workspace-services/task-session-orchestrator) | Task session orchestration |
+| XWorkmate | [`xworkmate-profile-bridge`](https://github.com/ai-workspace-services/xworkmate-profile-bridge) | Profile and bridge credentials |
+| AI | [`ai-aggregator-gateway`](https://github.com/ai-workspace-services/ai-aggregator-gateway) | Model aggregation, adapters and deployment profiles |
+| Rigging | [`frontend-router`](https://github.com/ai-workspace-services/frontend-router) | Frontend routing Worker |
+| Rigging | [`edge-gateway`](https://github.com/ai-workspace-services/edge-gateway) | Edge API gateway |
+| Hold | [`postgresql`](https://github.com/ai-workspace-services/postgresql) | PostgreSQL runtime and extensions (fork) |
+| Community | [`.github`](https://github.com/ai-workspace-services/.github) | Organization profile, design assets and workflows |
+
+Related gateway · [Fluxgate](https://github.com/ai-workspace-xstream/fluxgate)
 
 ---
 

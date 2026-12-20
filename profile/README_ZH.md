@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://console.svc.plus"><img src="https://img.shields.io/badge/Console-SVC%2B-0B5C7A?style=for-the-badge" alt="Console" /></a>
   <a href="https://github.com/ai-workspace-services"><img src="https://img.shields.io/badge/GitHub-Organization-181717?style=for-the-badge&logo=github" alt="GitHub Organization" /></a>
-  <a href="https://github.com/ai-workspace-services?tab=repositories"><img src="https://img.shields.io/badge/Public%20Repos-10-2F855A?style=for-the-badge" alt="Public Repositories" /></a>
+  <a href="https://github.com/ai-workspace-services?tab=repositories"><img src="https://img.shields.io/badge/Public%20Repos-17-2F855A?style=for-the-badge" alt="Public Repositories" /></a>
   <a href="#-快速开始"><img src="https://img.shields.io/badge/Self--Host-Deployment%20Guide-blue?style=for-the-badge&logo=gnubash&logoColor=white" alt="自托管部署指南" /></a>
   <a href="https://github.com/ai-workspace-services/accounts"><img src="https://img.shields.io/badge/Auth-GitHub%20%7C%20Google%20OAuth-black?style=for-the-badge&logo=openid&logoColor=white" alt="OAuth" /></a>
 </p>
@@ -147,20 +147,33 @@ GitHub App dispatch 在 attempt 2 再次返回 HTTP 422；个人管理员 API �
 
 ---
 
-## 📦 核心仓库矩阵 (10 Repositories)
+## 📦 仓库导航
 
-| 仓库 (Repository) | 类型 / 定位 | 说明 / 功能特性 |
-| :--- | :--- | :--- |
-| [`portal`](https://github.com/ai-workspace-services/portal) | `Control Panel` | 开放云控制台，构建摆脱厂商锁定的“逃生舱” |
-| [`accounts`](https://github.com/ai-workspace-services/accounts) | `Identity & Auth` | 生产级账户服务：认证、MFA 与 Agent 协同，svc.plus 生态核心 |
-| [`billing-service`](https://github.com/ai-workspace-services/billing-service) | `Billing` | 计费与订阅服务 |
-| [`content-service`](https://github.com/ai-workspace-services/content-service) | `Content API` | 内容管理与分发服务 |
-| [`edge-gateway`](https://github.com/ai-workspace-services/edge-gateway) | `Edge Ingress` | 边缘入口网关 |
-| [`frontend-router`](https://github.com/ai-workspace-services/frontend-router) | `Routing` | 前端路由与多站点分发 |
-| [`ai-aggregator-gateway`](https://github.com/ai-workspace-services/ai-aggregator-gateway) | `AI Gateway` | AI 聚合网关契约、适配器与 Home-Lab 部署包 |
-| [`postgresql`](https://github.com/ai-workspace-services/postgresql) | `Database & Vector` | PostgreSQL + 向量检索 + 中文分词 + 消息队列 |
-| [`knowledge`](https://github.com/ai-workspace-services/knowledge) | `Knowledge Base` | 工程咨询、技术长文与 Workshop 文档资产 |
-| [`.github`](https://github.com/ai-workspace-services/.github) | `Org Profile & CI` | 组织主页与发布状态自动化 |
+`ai-workspace-services` 当前承载 Shipyard 的技术实现。先在这里稳定 Keel 核心契约与插件规范，再逐步建立独立的 Shipyard 开源社区。
+
+按 Shipyard 目标架构查找实现。Keel 的共享契约分布在现有服务中，Accounts 目前也承担 Ledger 与 Passbook 的部分职责。
+
+| Shipyard | 仓库 | 当前职责 |
+| --- | --- | --- |
+| Deck | [`portal`](https://github.com/ai-workspace-services/portal) | 产品站、控制台、同源代理 |
+| Deck | [`portal-public-config`](https://github.com/ai-workspace-services/portal-public-config) | 公开配置与概览回退 |
+| Crew | [`accounts`](https://github.com/ai-workspace-services/accounts) | 登入、租户相关接口、Stripe 结算与权益写入 |
+| Ledger | [`billing-service`](https://github.com/ai-workspace-services/billing-service) | 用量快照、分钟增量与幂等记账 |
+| Beacon | [`marketing-email-service`](https://github.com/ai-workspace-services/marketing-email-service) | 营销邮件、引导与偏好管理 |
+| Logbook | [`knowledge`](https://github.com/ai-workspace-services/knowledge) | 内容源、架构白皮书与实践指南 |
+| Logbook | [`content-service`](https://github.com/ai-workspace-services/content-service) | 文档读取与交付 API |
+| Logbook | [`ebooks`](https://github.com/ai-workspace-services/ebooks) | 电子书源文件与构建 |
+| Cargo | [`distribution`](https://github.com/ai-workspace-services/distribution) | 多平台软件包目录与分发 |
+| XConnect | [`xconnect-controller`](https://github.com/ai-workspace-services/xconnect-controller) | 网络与节点控制面 |
+| XWorkmate | [`task-session-orchestrator`](https://github.com/ai-workspace-services/task-session-orchestrator) | 任务会话编排 |
+| XWorkmate | [`xworkmate-profile-bridge`](https://github.com/ai-workspace-services/xworkmate-profile-bridge) | 个人配置与 Bridge 凭据 |
+| AI | [`ai-aggregator-gateway`](https://github.com/ai-workspace-services/ai-aggregator-gateway) | 模型聚合、适配器与部署方案 |
+| Rigging | [`frontend-router`](https://github.com/ai-workspace-services/frontend-router) | 前端路径分发 Worker |
+| Rigging | [`edge-gateway`](https://github.com/ai-workspace-services/edge-gateway) | 边缘 API 网关 |
+| Hold | [`postgresql`](https://github.com/ai-workspace-services/postgresql) | PostgreSQL 运行环境与扩展（fork） |
+| Community | [`.github`](https://github.com/ai-workspace-services/.github) | 组织首页、设计资产与共享工作流 |
+
+跨组织网关 · [Fluxgate](https://github.com/ai-workspace-xstream/fluxgate)
 
 ---
 

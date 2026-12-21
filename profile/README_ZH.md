@@ -1,30 +1,34 @@
-<!-- Target: ai-workspace-services/.github → profile/README_ZH.md (English default: profile/README.md) -->
-<!-- Style mirrors ai-workspace-infra/.github profile/README.md. Spec: org-homepage-handoff.md -->
+<!-- Target: shipyard-kit/.github → profile/README_ZH.md (English default: profile/README.md) -->
+<!-- Style mirrors cloud-neutral-infra/.github profile/README.md. Spec: org-homepage-handoff.md -->
 
 <p align="center">
-  <img src="../assets/ai-workspace-services-poster.png" alt="AI Workspace Services poster" width="100%" />
+  <img src="../assets/shipyard-logo.jpg" alt="Shipyard Logo" width="140" />
 </p>
 
-<h1 align="center">ai-workspace-services</h1>
+<h1 align="center">Shipyard Kit (shipyard-kit)</h1>
+
+<p align="center">
+  <img src="../assets/shipyard-hero.jpg" alt="Shipyard：云中立的 SaaS 开源框架" width="100%" />
+</p>
 <p align="center"><strong>开放的 AI 云原生服务底座 | Open Cloud-Native Services for AI Workspaces</strong></p>
 
 <p align="center">
   <a href="https://console.svc.plus"><img src="https://img.shields.io/badge/Console-SVC%2B-0B5C7A?style=for-the-badge" alt="Console" /></a>
-  <a href="https://github.com/ai-workspace-services"><img src="https://img.shields.io/badge/GitHub-Organization-181717?style=for-the-badge&logo=github" alt="GitHub Organization" /></a>
-  <a href="https://github.com/ai-workspace-services?tab=repositories"><img src="https://img.shields.io/badge/Public%20Repos-17-2F855A?style=for-the-badge" alt="Public Repositories" /></a>
+  <a href="https://github.com/shipyard-kit"><img src="https://img.shields.io/badge/GitHub-Organization-181717?style=for-the-badge&logo=github" alt="GitHub Organization" /></a>
+  <a href="https://github.com/shipyard-kit?tab=repositories"><img src="https://img.shields.io/badge/Public%20Repos-15-2F855A?style=for-the-badge" alt="Public Repositories" /></a>
   <a href="#-快速开始"><img src="https://img.shields.io/badge/Self--Host-Deployment%20Guide-blue?style=for-the-badge&logo=gnubash&logoColor=white" alt="自托管部署指南" /></a>
-  <a href="https://github.com/ai-workspace-services/accounts"><img src="https://img.shields.io/badge/Auth-GitHub%20%7C%20Google%20OAuth-black?style=for-the-badge&logo=openid&logoColor=white" alt="OAuth" /></a>
+  <a href="https://github.com/shipyard-kit/accounts"><img src="https://img.shields.io/badge/Auth-GitHub%20%7C%20Google%20OAuth-black?style=for-the-badge&logo=openid&logoColor=white" alt="OAuth" /></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/ai-workspace-services">🌐 English</a> ｜ <strong>🇨🇳 简体中文</strong>
+  <a href="https://github.com/shipyard-kit">🌐 English</a> ｜ <strong>🇨🇳 简体中文</strong>
 </p>
 
 ---
 
 ## 🇨🇳 组织概览
 
-`ai-workspace-services` 是 AI Workspace Lab 的应用服务组织，构建在 [`ai-workspace-infra`](https://github.com/ai-workspace-infra) 基础设施之上。我们把统一身份、AI 协作工作空间与全球低延迟连接整合为云端托管或自建服务。
+`shipyard-kit` 是 AI Workspace Lab 的应用服务组织，构建在 [`cloud-neutral-infra`](https://github.com/cloud-neutral-infra) 基础设施之上。我们把统一身份、AI 协作工作空间与全球低延迟连接整合为云端托管或自建服务。
 
 ### 我们的产品准则
 
@@ -36,8 +40,8 @@
 ### 常用访问入口
 
 - **统一控制台**: [console.svc.plus](https://console.svc.plus)
-- **知识库与文档**: [knowledge](https://github.com/ai-workspace-services/knowledge)
-- **基础设施组织**: [ai-workspace-infra](https://github.com/ai-workspace-infra)
+- **知识库与文档**: [knowledge](https://github.com/shipyard-kit/knowledge)
+- **基础设施组织**: [ai-workspace-infra](https://github.com/cloud-neutral-infra)
 - **固定版本节点部署**: [PROD V4 一键部署 TL;DR](../docs/prod-v4-pinned-node-deployment-tldr.md)
 
 ---
@@ -149,29 +153,29 @@ GitHub App dispatch 在 attempt 2 再次返回 HTTP 422；个人管理员 API �
 
 ## 📦 仓库导航
 
-`ai-workspace-services` 当前承载 Shipyard 的技术实现。先在这里稳定 Keel 核心契约与插件规范，再逐步建立独立的 Shipyard 开源社区。
+`shipyard-kit` 当前承载 Shipyard 的技术实现。先在这里稳定 Keel 核心契约与插件规范，再逐步建立独立的 Shipyard 开源社区。
 
 按 Shipyard 目标架构查找实现。Keel 的共享契约分布在现有服务中，Accounts 目前也承担 Ledger 与 Passbook 的部分职责。
 
 | Shipyard | 仓库 | 当前职责 |
 | --- | --- | --- |
-| Deck | [`portal`](https://github.com/ai-workspace-services/portal) | 产品站、控制台、同源代理 |
-| Deck | [`portal-public-config`](https://github.com/ai-workspace-services/portal-public-config) | 公开配置与概览回退 |
-| Crew | [`accounts`](https://github.com/ai-workspace-services/accounts) | 登入、租户相关接口、Stripe 结算与权益写入 |
-| Ledger | [`billing-service`](https://github.com/ai-workspace-services/billing-service) | 用量快照、分钟增量与幂等记账 |
-| Beacon | [`marketing-email-service`](https://github.com/ai-workspace-services/marketing-email-service) | 营销邮件、引导与偏好管理 |
-| Logbook | [`knowledge`](https://github.com/ai-workspace-services/knowledge) | 内容源、架构白皮书与实践指南 |
-| Logbook | [`content-service`](https://github.com/ai-workspace-services/content-service) | 文档读取与交付 API |
-| Logbook | [`ebooks`](https://github.com/ai-workspace-services/ebooks) | 电子书源文件与构建 |
-| Cargo | [`distribution`](https://github.com/ai-workspace-services/distribution) | 多平台软件包目录与分发 |
-| XConnect | [`xconnect-controller`](https://github.com/ai-workspace-services/xconnect-controller) | 网络与节点控制面 |
-| XWorkmate | [`task-session-orchestrator`](https://github.com/ai-workspace-services/task-session-orchestrator) | 任务会话编排 |
-| XWorkmate | [`xworkmate-profile-bridge`](https://github.com/ai-workspace-services/xworkmate-profile-bridge) | 个人配置与 Bridge 凭据 |
-| AI | [`ai-aggregator-gateway`](https://github.com/ai-workspace-services/ai-aggregator-gateway) | 模型聚合、适配器与部署方案 |
-| Rigging | [`frontend-router`](https://github.com/ai-workspace-services/frontend-router) | 前端路径分发 Worker |
-| Rigging | [`edge-gateway`](https://github.com/ai-workspace-services/edge-gateway) | 边缘 API 网关 |
-| Hold | [`postgresql`](https://github.com/ai-workspace-services/postgresql) | PostgreSQL 运行环境与扩展（fork） |
-| Community | [`.github`](https://github.com/ai-workspace-services/.github) | 组织首页、设计资产与共享工作流 |
+| Deck | [`portal`](https://github.com/shipyard-kit/portal) | 产品站、控制台、同源代理 |
+| Deck | [`portal-public-config`](https://github.com/shipyard-kit/portal-public-config) | 公开配置与概览回退 |
+| Crew | [`accounts`](https://github.com/shipyard-kit/accounts) | 登入、租户相关接口、Stripe 结算与权益写入 |
+| Ledger | [`billing-service`](https://github.com/shipyard-kit/billing-service) | 用量快照、分钟增量与幂等记账 |
+| Beacon | [`marketing-email-service`](https://github.com/shipyard-kit/marketing-email-service) | 营销邮件、引导与偏好管理 |
+| Logbook | [`knowledge`](https://github.com/shipyard-kit/knowledge) | 内容源、架构白皮书与实践指南 |
+| Logbook | [`content-service`](https://github.com/shipyard-kit/content-service) | 文档读取与交付 API |
+| Logbook | [`ebooks`](https://github.com/shipyard-kit/ebooks) | 电子书源文件与构建 |
+| Cargo | [`distribution`](https://github.com/shipyard-kit/distribution) | 多平台软件包目录与分发 |
+| XConnect | [`xconnect-controller`](https://github.com/shipyard-kit/xconnect-controller) | 网络与节点控制面 |
+| XWorkmate | [`task-session-orchestrator`](https://github.com/shipyard-kit/task-session-orchestrator) | 任务会话编排 |
+| XWorkmate | [`xworkmate-profile-bridge`](https://github.com/shipyard-kit/xworkmate-profile-bridge) | 个人配置与 Bridge 凭据 |
+| AI | [`ai-aggregator-gateway`](https://github.com/shipyard-kit/ai-aggregator-gateway) | 模型聚合、适配器与部署方案 |
+| Rigging | [`frontend-router`](https://github.com/shipyard-kit/frontend-router) | 前端路径分发 Worker |
+| Rigging | [`edge-gateway`](https://github.com/shipyard-kit/edge-gateway) | 边缘 API 网关 |
+| Hold | [`postgresql`](https://github.com/shipyard-kit/postgresql) | PostgreSQL 运行环境与扩展（fork） |
+| Community | [`.github`](https://github.com/shipyard-kit/.github) | 组织首页、设计资产与共享工作流 |
 
 跨组织网关 · [Fluxgate](https://github.com/ai-workspace-xstream/fluxgate)
 

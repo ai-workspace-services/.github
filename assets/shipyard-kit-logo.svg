@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <rect width="1024" height="1024" fill="#FFFFFF"/>
+  <g transform="translate(0,-30)">
+    <!-- Matching coral funnel -->
+    <rect x="470" y="138" width="84" height="62" rx="10" fill="#E85B48"/>
+
+    <!-- Upper bridge cabin -->
+    <path d="M412 214 H612 Q620 214 622 222 L630 264 H662 Q676 264 676 278 V352 L512 292 L348 352 V278 Q348 264 362 264 H394 L402 222 Q404 214 412 214 Z" fill="#1E2651"/>
+    <rect x="430" y="236" width="32" height="30" rx="5" fill="#FFFFFF"/>
+    <rect x="496" y="236" width="32" height="30" rx="5" fill="#FFFFFF"/>
+    <rect x="562" y="236" width="32" height="30" rx="5" fill="#FFFFFF"/>
+
+    <!-- Main symmetric ship bow with clean modular Kit seam -->
+    <defs>
+      <clipPath id="bow-clip">
+        <path d="M512 316 L734 396 Q746 400 740 412 L646 566 Q642 574 630 574 H394 Q382 574 378 566 L284 412 Q278 400 290 396 Z"/>
+      </clipPath>
+    </defs>
+    <path d="M512 316 L734 396 Q746 400 740 412 L646 566 Q642 574 630 574 H394 Q382 574 378 566 L284 412 Q278 400 290 396 Z" fill="#1E2651"/>
+    <g clip-path="url(#bow-clip)">
+      <rect x="502" y="316" width="20" height="258" fill="#FFFFFF"/>
+      <rect x="270" y="458" width="484" height="18" fill="#FFFFFF"/>
+    </g>
+    <!-- Coral modular core badge centered on keel -->
+    <rect x="478" y="432" width="68" height="68" rx="14" fill="#E85B48" stroke="#FFFFFF" stroke-width="10"/>
+
+    <!-- Coral drydock bollards & crossbar -->
+    <rect x="234" y="514" width="76" height="36" rx="10" fill="#E85B48"/>
+    <rect x="248" y="544" width="48" height="148" rx="4" fill="#E85B48"/>
+    <rect x="714" y="514" width="76" height="36" rx="10" fill="#E85B48"/>
+    <rect x="728" y="544" width="48" height="148" rx="4" fill="#E85B48"/>
+    <rect x="218" y="592" width="588" height="40" rx="4" fill="#E85B48"/>
+
+    <!-- Bold navy wave -->
+    <path d="M316 668 Q365 642 414 668 T512 668 T610 668 T708 668" fill="none" stroke="#1E2651" stroke-width="32" stroke-linecap="round"/>
+  </g>
+
+  <!-- Series Wordmark + Pill Badge with clean spacing below descenders -->
+  <text x="512" y="794" text-anchor="middle" font-family="Avenir Next, Helvetica Neue, Arial, sans-serif" font-size="140" font-weight="800" letter-spacing="-3" fill="#1E2651">Shipyard</text>
+  <rect x="392" y="860" width="240" height="62" rx="31" fill="#1E2651"/>
+  <text x="512" y="903" text-anchor="middle" font-family="Avenir Next, Helvetica Neue, Arial, sans-serif" font-size="36" font-weight="800" letter-spacing="14" fill="#FFFFFF">KIT</text>
+</svg>

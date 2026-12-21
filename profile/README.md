@@ -2,7 +2,7 @@
 <!-- Style mirrors cloud-neutral-infra/.github profile/README.md. Spec: org-homepage-handoff.md -->
 
 <p align="center">
-  <img src="../assets/shipyard-logo.jpg" alt="Shipyard Logo" width="140" />
+  <img src="../assets/shipyard-kit-logo.svg" alt="Shipyard Kit Logo" width="140" />
 </p>
 
 <h1 align="center">Shipyard Kit (shipyard-kit)</h1>

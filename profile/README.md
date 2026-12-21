@@ -2,29 +2,29 @@
 <!-- Style mirrors ai-workspace-infra/.github profile/README.md. Spec: org-homepage-handoff.md -->
 
 <p align="center">
-  <img src="../assets/ai-workspace-services-poster.png" alt="ai-workspace-services: XConnect, XWorkmate and Open-Platform Core" width="100%" />
+  <img src="../assets/ai-workspace-services-poster.png" alt="Shipyard" width="100%" />
 </p>
 
-<h1 align="center">ai-workspace-services</h1>
+<h1 align="center">Shipyard</h1>
 <p align="center"><strong>Open Cloud-Native Services for AI Workspaces | 开放的 AI 云原生服务底座</strong></p>
 
 <p align="center">
   <a href="https://console.svc.plus"><img src="https://img.shields.io/badge/Console-SVC%2B-0B5C7A?style=for-the-badge" alt="Console" /></a>
-  <a href="https://github.com/ai-workspace-services"><img src="https://img.shields.io/badge/GitHub-Organization-181717?style=for-the-badge&logo=github" alt="GitHub Organization" /></a>
-  <a href="https://github.com/ai-workspace-services?tab=repositories"><img src="https://img.shields.io/badge/Public%20Repos-17-2F855A?style=for-the-badge" alt="Public Repositories" /></a>
+  <a href="https://github.com/shipyard-kit"><img src="https://img.shields.io/badge/GitHub-Organization-181717?style=for-the-badge&logo=github" alt="GitHub Organization" /></a>
+  <a href="https://github.com/shipyard-kit?tab=repositories"><img src="https://img.shields.io/badge/Public%20Repos-17-2F855A?style=for-the-badge" alt="Public Repositories" /></a>
   <a href="#-quick-start"><img src="https://img.shields.io/badge/Self--Host-Deployment%20Guide-blue?style=for-the-badge&logo=gnubash&logoColor=white" alt="Self-Host deployment guide" /></a>
-  <a href="https://github.com/ai-workspace-services/accounts"><img src="https://img.shields.io/badge/Auth-GitHub%20%7C%20Google%20OAuth-black?style=for-the-badge&logo=openid&logoColor=white" alt="OAuth" /></a>
+  <a href="https://github.com/shipyard-kit/accounts"><img src="https://img.shields.io/badge/Auth-GitHub%20%7C%20Google%20OAuth-black?style=for-the-badge&logo=openid&logoColor=white" alt="OAuth" /></a>
 </p>
 
 <p align="center">
-  <strong>🌐 English</strong> ｜ <a href="https://github.com/ai-workspace-services/.github/blob/main/profile/README_ZH.md">🇨🇳 简体中文</a>
+  <strong>🌐 English</strong> ｜ <a href="https://github.com/shipyard-kit/.github/blob/main/profile/README_ZH.md">🇨🇳 简体中文</a>
 </p>
 
 ---
 
 ## 🌐 Overview
 
-`ai-workspace-services` is the application-services organization of AI Workspace Lab, built on top of [`ai-workspace-infra`](https://github.com/ai-workspace-infra). We combine unified identity, AI collaboration workspaces and a low-latency global network into a managed or self-hosted stack.
+Shipyard (GitHub organization `shipyard-kit`) is the application-services organization, built on top of [`ai-workspace-infra`](https://github.com/ai-workspace-infra). We combine unified identity, AI collaboration workspaces and a low-latency global network into a managed or self-hosted stack.
 
 ### Product Principles
 
@@ -36,7 +36,7 @@
 ### Quick Links
 
 - **Console**: [console.svc.plus](https://console.svc.plus)
-- **Docs & knowledge base**: [knowledge](https://github.com/ai-workspace-services/knowledge)
+- **Docs & knowledge base**: [knowledge](https://github.com/shipyard-kit/knowledge)
 - **Infrastructure org**: [ai-workspace-infra](https://github.com/ai-workspace-infra)
 
 ---
@@ -127,7 +127,7 @@ roles and deploys. `--check` does not install collections or contact hosts.
 
 ```bash
 # Edge node onboarding; replace with a reviewed immutable release or full SHA.
-curl -fsSL 'https://raw.githubusercontent.com/ai-workspace-services/.github/<release-or-SHA>/scripts/setup-proxy.sh' \
+curl -fsSL 'https://raw.githubusercontent.com/shipyard-kit/.github/<release-or-SHA>/scripts/setup-proxy.sh' \
   | bash -s -- --node xhttp.example.com
 ```
 
@@ -159,29 +159,29 @@ See the [guide and existing V2/V3/V4 records](../docs/control-plane-deployment-a
 
 ## 📦 Repositories
 
-The `ai-workspace-services` organization hosts the Shipyard implementation. We will stabilize the Keel core contracts and plugin specification here before gradually establishing an independent Shipyard open-source community.
+Shipyard is implemented in the `shipyard-kit` organization. We will stabilize the Keel core contracts and plugin specification here before gradually establishing an independent Shipyard open-source community.
 
 Use the proposed Shipyard architecture to locate implementations. Existing services host the Keel contracts. Accounts also handles parts of Ledger and Passbook.
 
 | Shipyard | Repository | Current responsibility |
 | --- | --- | --- |
-| Deck | [`portal`](https://github.com/ai-workspace-services/portal) | Product sites, console and same-origin proxy |
-| Deck | [`portal-public-config`](https://github.com/ai-workspace-services/portal-public-config) | Public configuration and overview fallback |
-| Crew | [`accounts`](https://github.com/ai-workspace-services/accounts) | Identity, team APIs, Stripe checkout and entitlement writes |
-| Ledger | [`billing-service`](https://github.com/ai-workspace-services/billing-service) | Usage snapshots, minute deltas and replay-safe accounting |
-| Beacon | [`marketing-email-service`](https://github.com/ai-workspace-services/marketing-email-service) | Campaigns, onboarding and email preferences |
-| Logbook | [`knowledge`](https://github.com/ai-workspace-services/knowledge) | Source content, whitepapers and guides |
-| Logbook | [`content-service`](https://github.com/ai-workspace-services/content-service) | Documentation delivery API |
-| Logbook | [`ebooks`](https://github.com/ai-workspace-services/ebooks) | Book sources and publishing tools |
-| Cargo | [`distribution`](https://github.com/ai-workspace-services/distribution) | Multi-platform package catalogs and delivery |
-| XConnect | [`xconnect-controller`](https://github.com/ai-workspace-services/xconnect-controller) | Overlay and agent control plane |
-| XWorkmate | [`task-session-orchestrator`](https://github.com/ai-workspace-services/task-session-orchestrator) | Task session orchestration |
-| XWorkmate | [`xworkmate-profile-bridge`](https://github.com/ai-workspace-services/xworkmate-profile-bridge) | Profile and bridge credentials |
-| AI | [`ai-aggregator-gateway`](https://github.com/ai-workspace-services/ai-aggregator-gateway) | Model aggregation, adapters and deployment profiles |
-| Rigging | [`frontend-router`](https://github.com/ai-workspace-services/frontend-router) | Frontend routing Worker |
-| Rigging | [`edge-gateway`](https://github.com/ai-workspace-services/edge-gateway) | Edge API gateway |
-| Hold | [`postgresql`](https://github.com/ai-workspace-services/postgresql) | PostgreSQL runtime and extensions (fork) |
-| Community | [`.github`](https://github.com/ai-workspace-services/.github) | Organization profile, design assets and workflows |
+| Deck | [`portal`](https://github.com/shipyard-kit/portal) | Product sites, console and same-origin proxy |
+| Deck | [`portal-public-config`](https://github.com/shipyard-kit/portal-public-config) | Public configuration and overview fallback |
+| Crew | [`accounts`](https://github.com/shipyard-kit/accounts) | Identity, team APIs, Stripe checkout and entitlement writes |
+| Ledger | [`billing-service`](https://github.com/shipyard-kit/billing-service) | Usage snapshots, minute deltas and replay-safe accounting |
+| Beacon | [`marketing-email-service`](https://github.com/shipyard-kit/marketing-email-service) | Campaigns, onboarding and email preferences |
+| Logbook | [`knowledge`](https://github.com/shipyard-kit/knowledge) | Source content, whitepapers and guides |
+| Logbook | [`content-service`](https://github.com/shipyard-kit/content-service) | Documentation delivery API |
+| Logbook | [`ebooks`](https://github.com/shipyard-kit/ebooks) | Book sources and publishing tools |
+| Cargo | [`distribution`](https://github.com/shipyard-kit/distribution) | Multi-platform package catalogs and delivery |
+| XConnect | [`xconnect-controller`](https://github.com/shipyard-kit/xconnect-controller) | Overlay and agent control plane |
+| XWorkmate | [`task-session-orchestrator`](https://github.com/shipyard-kit/task-session-orchestrator) | Task session orchestration |
+| XWorkmate | [`xworkmate-profile-bridge`](https://github.com/shipyard-kit/xworkmate-profile-bridge) | Profile and bridge credentials |
+| AI | [`ai-aggregator-gateway`](https://github.com/shipyard-kit/ai-aggregator-gateway) | Model aggregation, adapters and deployment profiles |
+| Rigging | [`frontend-router`](https://github.com/shipyard-kit/frontend-router) | Frontend routing Worker |
+| Rigging | [`edge-gateway`](https://github.com/shipyard-kit/edge-gateway) | Edge API gateway |
+| Hold | [`postgresql`](https://github.com/shipyard-kit/postgresql) | PostgreSQL runtime and extensions (fork) |
+| Community | [`.github`](https://github.com/shipyard-kit/.github) | Organization profile, design assets and workflows |
 
 Related gateway · [Fluxgate](https://github.com/ai-workspace-xstream/fluxgate)
 

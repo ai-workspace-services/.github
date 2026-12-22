@@ -704,10 +704,9 @@ jobs:
     if: ${{ inputs.upsert_issue == true && needs.audit.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # Callers MUST grant `issues: write` only when setting `upsert_issue: true`.
-    permissions:
-      contents: read
-      issues: write
+    # Inherit caller permissions (default contents: read). Callers that set
+    # `upsert_issue: true` grant `issues: write` in the caller workflow so
+    # read-only callers never fail workflow parse with startup_failure.
     steps:
       - name: Check out issue upsert helper
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned in repo)

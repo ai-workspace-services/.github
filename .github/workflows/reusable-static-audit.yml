@@ -133,8 +133,8 @@ on:
         description: "Uploaded workflow artifact name containing weekly-report.md and baseline.json"
         value: ${{ jobs.audit.outputs.report_artifact_name }}
 
-permissions:
-  contents: read
+# No workflow-level permissions block: jobs.audit is pinned to contents: read,
+# while jobs.upsert-issue inherits caller permissions (issues: write when enabled).
 
 concurrency:
   group: static-audit-${{ github.repository }}-${{ inputs.stack }}-${{ github.ref }}

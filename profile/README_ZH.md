@@ -188,20 +188,20 @@ GitHub App dispatch 在 attempt 2 再次返回 HTTP 422；个人管理员 API �
 <!-- RELEASES:START — CI 生成，请勿手改 -->
 | 环境 | 定位 | 状态 | 最新版本 | 更新时间 (UTC) |
 | :--- | :--- | :--- | :--- | :--- |
-| `prod` | 生产发布 | ![none](https://img.shields.io/badge/-暂无发布-lightgrey) | — | — |
-| `uat` | 预发验证 | ![artifact found](https://img.shields.io/badge/-artifact_found-2F855A) | `uat-platform-rebuild-2026.07.27-r4` | 2026-07-27 05:38 |
-| `sit` | 验证集成 | ![artifact found](https://img.shields.io/badge/-artifact_found-2F855A) | `4a7176c` | 2026-07-27 05:40 |
+| `prod` | 生产发布 | ![artifact found](https://img.shields.io/badge/-artifact_found-2F855A) | `v2026.11.19-r2` | 2026-11-19 06:41 |
+| `uat` | 预发验证 | ![artifact found](https://img.shields.io/badge/-artifact_found-2F855A) | `uat-daily-build-2026.10.24-r1` | 2026-10-24 08:30 |
+| `sit` | 验证集成 | ![artifact found](https://img.shields.io/badge/-artifact_found-2F855A) | `sit-crawler-release-2026.11.14-r1` | 2026-11-14 07:24 |
 
 <details>
 <summary>镜像清单 (Image Tags)</summary>
 
 | 环境 | 镜像 | Tag |
 | :--- | :--- | :--- |
-| sit | console | `4a7176c` |
-| uat | accounts | `ca13285` · `latest` |
-| uat | billing-service | `uat-platform-rebuild-2026.07.27-r4` |
-| uat | docs | `uat-platform-rebuild-2026.07.27-r4` |
-| uat | postgresql | `uat-platform-rebuild-2026.07.27-r4` |
+| sit | console | `sit-crawler-release-2026.11.14-r1` |
+| uat | accounts | `uat-daily-build-2026.10.24-r1` |
+| uat | billing-service | `uat-daily-build-2026.10.24-r1` |
+| uat | docs | `uat-daily-build-2026.10.24-r1` |
+| uat | postgresql | `uat-daily-build-2026.10.24-r1` |
 
 </details>
 <!-- RELEASES:END -->

@@ -1,0 +1,705 @@
+name: Reusable Read-Only Static Analysis & Tech-Debt Audit
+
+# STRICT CONSTRAINT: Analyze-only.
+# - NEVER runs --fix / --write / auto-fix flags.
+# - NEVER modifies, commits, or pushes to the target repository.
+# - Database checks require a read-only PostgreSQL role (preferably on a replica).
+
+on:
+  workflow_call:
+    inputs:
+      stack:
+        description: "Target repository stack: ts-nextjs | go | gitops-yaml | db-readonly | multi"
+        required: false
+        type: string
+        default: "multi"
+      repo_label:
+        description: "Optional <org>/<repo> display override (defaults to github.repository)"
+        required: false
+        type: string
+        default: ""
+      opengrep_rules_ref:
+        description: "Git ref of shipyard-kit/.github providing scripts and Opengrep rule pack"
+        required: false
+        type: string
+        default: "main"
+      enable_knip:
+        description: "Run knip (TS/Next.js dead files, exports, and dependencies)"
+        required: false
+        type: boolean
+        default: false
+      enable_deadcode:
+        description: "Run Go deadcode and deadcode -test"
+        required: false
+        type: boolean
+        default: false
+      enable_golangci:
+        description: "Run golangci-lint (analyze-only JSON report)"
+        required: false
+        type: boolean
+        default: false
+      enable_jscpd:
+        description: "Run jscpd copy/paste duplication detector"
+        required: false
+        type: boolean
+        default: false
+      enable_depcruise:
+        description: "Run dependency-cruiser architecture boundary check"
+        required: false
+        type: boolean
+        default: false
+      enable_opengrep:
+        description: "Run Opengrep legacy & supply-chain rules"
+        required: false
+        type: boolean
+        default: true
+      enable_sqlfluff:
+        description: "Run SQLFluff lint in report-only debt mode"
+        required: false
+        type: boolean
+        default: false
+      enable_squawk:
+        description: "Run Squawk DDL risk checker on incremental *.up.sql migrations"
+        required: false
+        type: boolean
+        default: false
+      enable_kubelinter:
+        description: "Run KubeLinter on Kubernetes/GitOps YAML manifests"
+        required: false
+        type: boolean
+        default: false
+      enable_flux_local:
+        description: "Run flux-local read-only build validation"
+        required: false
+        type: boolean
+        default: false
+      enable_db_readonly:
+        description: "Run read-only PostgreSQL metadata snapshot (requires db_readonly_dsn secret)"
+        required: false
+        type: boolean
+        default: false
+      fetch_days:
+        description: "Number of days of git history fetched for 90-day churn calculation"
+        required: false
+        type: number
+        default: 95
+      upsert_issue:
+        description: "Create/update weekly audit Issue (caller must grant issues: write when true)"
+        required: false
+        type: boolean
+        default: false
+      issue_label:
+        description: "GitHub Issue label used for idempotent weekly upsert"
+        required: false
+        type: string
+        default: "tech-debt-audit"
+      report_week:
+        description: "Optional ISO week override (e.g. 2026-W52)"
+        required: false
+        type: string
+        default: ""
+      go_version:
+        description: "Go toolchain version when Go checks are enabled"
+        required: false
+        type: string
+        default: "1.25.1"
+      node_version:
+        description: "Node.js version when JS/TS checks are enabled"
+        required: false
+        type: string
+        default: "22"
+      min_index_mb:
+        description: "Minimum unused index size (MB) shown in DB health snapshot"
+        required: false
+        type: number
+        default: 16
+      min_stats_days:
+        description: "Minimum pg_stat_database.stats_reset window (days) required for unused indexes"
+        required: false
+        type: number
+        default: 30
+    secrets:
+      db_readonly_dsn:
+        description: >-
+          Optional PostgreSQL DSN for read-only metadata audit ONLY.
+          MUST use a dedicated read-only role (pg_read_all_stats / SELECT on pg_catalog views only),
+          preferably pointing to a read replica. NEVER pass superuser or read-write credentials.
+        required: false
+    outputs:
+      week:
+        description: "ISO week identifier used for the report"
+        value: ${{ jobs.audit.outputs.week }}
+      report_artifact_name:
+        description: "Uploaded workflow artifact name containing weekly-report.md and baseline.json"
+        value: ${{ jobs.audit.outputs.report_artifact_name }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: static-audit-${{ github.repository }}-${{ inputs.stack }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Pinned tool versions; replace TODO-VERIFY-SHA256 placeholders with official publisher digests
+  # before enabling strict release verification.
+  OPENGREP_VERSION: "1.0.0" # TODO-VERIFY-SHA256
+  GOLANGCI_LINT_VERSION: "2.1.6" # TODO-VERIFY-SHA256
+  DEADCODE_VERSION: "v0.34.0" # TODO-VERIFY-SHA256
+  KUBELINTER_VERSION: "0.7.2" # TODO-VERIFY-SHA256
+  SQUAWK_VERSION: "2.8.0" # TODO-VERIFY-SHA256
+  KNIP_VERSION: "5.58.1" # TODO-VERIFY-SHA256
+  JSCPD_VERSION: "4.0.5" # TODO-VERIFY-SHA256
+  DEPCRUISE_VERSION: "16.10.2" # TODO-VERIFY-SHA256
+  SQLFLUFF_VERSION: "3.4.0" # TODO-VERIFY-SHA256
+  FLUX_LOCAL_VERSION: "7.8.0" # TODO-VERIFY-SHA256
+
+jobs:
+  audit:
+    name: Static Analysis (read-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      week: ${{ steps.meta.outputs.week }}
+      report_artifact_name: ${{ steps.meta.outputs.artifact_name }}
+    steps:
+      - name: Check out target repository (read-only, shallow history)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned in repo)
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Fetch git history for churn window
+        env:
+          FETCH_DAYS: ${{ inputs.fetch_days }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$FETCH_DAYS" =~ ^[0-9]+$ ]]; then
+            echo "ERROR: fetch_days must be a positive integer" >&2
+            exit 2
+          fi
+          git fetch --no-tags --shallow-since="${FETCH_DAYS} days ago" origin "${GITHUB_SHA}" \
+            || git fetch --no-tags --unshallow origin "${GITHUB_SHA}" \
+            || echo "warning: partial history only; churn window may be shorter than ${FETCH_DAYS} days" >&2
+
+      - name: Check out shared audit tooling & Opengrep rules
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned in repo)
+        with:
+          repository: shipyard-kit/.github
+          ref: ${{ inputs.opengrep_rules_ref }}
+          path: .audit-tooling
+          sparse-checkout: |
+            static-analysis/scripts
+            static-analysis/opengrep
+            static-analysis/templates/sql
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5 (verified)
+        with:
+          python-version: "3.11"
+
+      - name: Set up Node.js (when JS/TS checks enabled)
+        if: ${{ inputs.enable_knip || inputs.enable_jscpd || inputs.enable_depcruise }}
+        uses: actions/setup-node@v4 # TODO-PIN-SHA
+        with:
+          node-version: ${{ inputs.node_version }}
+
+      - name: Set up Go (when Go checks enabled)
+        if: ${{ inputs.enable_deadcode || inputs.enable_golangci }}
+        uses: actions/setup-go@v5 # TODO-PIN-SHA
+        with:
+          go-version: ${{ inputs.go_version }}
+
+      - name: Initialize metadata & status manifest
+        id: meta
+        env:
+          INPUT_REPO_LABEL: ${{ inputs.repo_label }}
+          INPUT_REPORT_WEEK: ${{ inputs.report_week }}
+          INPUT_STACK: ${{ inputs.stack }}
+        run: |
+          set -euo pipefail
+          mkdir -p .audit-out .audit-bin
+          START_EPOCH="$(date -u +%s)"
+          REPO_LABEL="${INPUT_REPO_LABEL:-${GITHUB_REPOSITORY}}"
+          if [[ -n "$INPUT_REPORT_WEEK" ]]; then
+            WEEK="$INPUT_REPORT_WEEK"
+          else
+            WEEK="$(python3 -c 'import datetime; y,w,_=datetime.date.today().isocalendar(); print(f"{y}-W{w:02d}")')"
+          fi
+          SAFE_REPO="${REPO_LABEL//\//-}"
+          ARTIFACT_NAME="static-audit-${SAFE_REPO}-${INPUT_STACK}-${WEEK}"
+          echo "start_epoch=${START_EPOCH}" >> "$GITHUB_OUTPUT"
+          echo "repo_label=${REPO_LABEL}" >> "$GITHUB_OUTPUT"
+          echo "week=${WEEK}" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=${ARTIFACT_NAME}" >> "$GITHUB_OUTPUT"
+          echo "run_url=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" >> "$GITHUB_OUTPUT"
+          python3 - <<'PY'
+          import json, pathlib
+          tools = [
+              "knip", "deadcode", "deadcode-test", "golangci-lint", "jscpd",
+              "depcruise", "opengrep", "sqlfluff", "squawk", "kubelinter",
+              "flux-local", "db-readonly",
+          ]
+          data = {"tools": {t: {"status": "skipped (n/a)", "reason": "not enabled", "link": ""} for t in tools}}
+          pathlib.Path(".audit-out/status.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+          PY
+
+      - name: Helper note (status recorder)
+        env:
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+        run: |
+          set -euo pipefail
+          cat > .audit-bin/record-status.py <<'PY'
+          import json, pathlib, sys
+          tool, status, reason, link = sys.argv[1:5]
+          p = pathlib.Path(".audit-out/status.json")
+          data = json.loads(p.read_text(encoding="utf-8"))
+          data.setdefault("tools", {})[tool] = {"status": status, "reason": reason, "link": link}
+          p.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+          PY
+
+      - name: Run knip (analyze-only)
+        if: ${{ inputs.enable_knip }}
+        id: knip
+        continue-on-error: true
+        env:
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+        run: |
+          set -euo pipefail
+          if [[ ! -f package.json ]]; then
+            python3 .audit-bin/record-status.py knip "skipped (n/a)" "package.json not found" "$RUN_URL"
+            exit 0
+          fi
+          npx --yes "knip@${KNIP_VERSION}" --reporter json > .audit-out/knip.json
+          python3 .audit-bin/record-status.py knip "ok" "" "$RUN_URL"
+
+      - name: Record knip failure
+        if: ${{ inputs.enable_knip && steps.knip.outcome == 'failure' }}
+        env:
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+        run: python3 .audit-bin/record-status.py knip "failed" "knip exited non-zero; inspect step logs" "$RUN_URL"
+
+      - name: Run Go deadcode & deadcode -test (analyze-only)
+        if: ${{ inputs.enable_deadcode }}
+        id: deadcode
+        continue-on-error: true
+        env:
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+        run: |
+          set -euo pipefail
+          if [[ ! -f go.mod ]]; then
+            python3 .audit-bin/record-status.py deadcode "skipped (n/a)" "go.mod not found" "$RUN_URL"
+            python3 .audit-bin/record-status.py deadcode-test "skipped (n/a)" "go.mod not found" "$RUN_URL"
+            exit 0
+          fi
+          go install "golang.org/x/tools/cmd/deadcode@${DEADCODE_VERSION}"
+          DEADCODE_BIN="$(go env GOPATH)/bin/deadcode"
+          STATUS_MAIN="ok"
+          if "$DEADCODE_BIN" -json ./... > .audit-out/deadcode.json; then
+            python3 .audit-bin/record-status.py deadcode "ok" "" "$RUN_URL"
+          else
+            STATUS_MAIN="failed"
+            python3 .audit-bin/record-status.py deadcode "failed" "deadcode exited non-zero" "$RUN_URL"
+          fi
+          if "$DEADCODE_BIN" -test -json ./... > .audit-out/deadcode-test.json; then
+            python3 .audit-bin/record-status.py deadcode-test "ok" "" "$RUN_URL"
+          else
+            python3 .audit-bin/record-status.py deadcode-test "failed" "deadcode -test exited non-zero" "$RUN_URL"
+          fi
+          if [[ "$STATUS_MAIN" == "failed" ]]; then
+            exit 1
+          fi
+
+      - name: Record deadcode failure
+        if: ${{ inputs.enable_deadcode && steps.deadcode.outcome == 'failure' }}
+        env:
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+        run: python3 .audit-bin/record-status.py deadcode "failed" "deadcode step failed; inspect step logs" "$RUN_URL"
+
+      - name: Run golangci-lint (analyze-only)
+        if: ${{ inputs.enable_golangci }}
+        id: golangci
+        continue-on-error: true
+        env:
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+        run: |
+          set -euo pipefail
+          if [[ ! -f go.mod ]]; then
+            python3 .audit-bin/record-status.py golangci-lint "skipped (n/a)" "go.mod not found" "$RUN_URL"
+            exit 0
+          fi
+          ARCHIVE="/tmp/golangci-lint-${GOLANGCI_LINT_VERSION}-linux-amd64.tar.gz"
+          curl -fsSL -o "$ARCHIVE" \
+            "https://github.com/golangci/golangci-lint/releases/download/v${GOLANGCI_LINT_VERSION}/golangci-lint-${GOLANGCI_LINT_VERSION}-linux-amd64.tar.gz"
+          # TODO-VERIFY-SHA256: Verify "$ARCHIVE" against official checksums.txt before extraction.
+          tar -xzf "$ARCHIVE" -C .audit-bin --strip-components=1 "golangci-lint-${GOLANGCI_LINT_VERSION}-linux-amd64/golangci-lint"
+          rm -f "$ARCHIVE"
+          # Never pass --fix; report-only JSON output (golangci-lint v2 flag).
+          .audit-bin/golangci-lint run --output.json.path=.audit-out/golangci.json --issues-exit-code=0 ./...
+          python3 .audit-bin/record-status.py golangci-lint "ok" "" "$RUN_URL"
+
+      - name: Record golangci-lint failure
+        if: ${{ inputs.enable_golangci && steps.golangci.outcome == 'failure' }}
+        env:
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+        run: python3 .audit-bin/record-status.py golangci-lint "failed" "golangci-lint exited non-zero; inspect step logs" "$RUN_URL"
+
+      - name: Run jscpd (analyze-only)
+        if: ${{ inputs.enable_jscpd }}
+        id: jscpd
+        continue-on-error: true
+        env:
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+        run: |
+          set -euo pipefail
+          mkdir -p .audit-out/jscpd
+          npx --yes "jscpd@${JSCPD_VERSION}" --reporters json --output .audit-out/jscpd .
+          if [[ -f .audit-out/jscpd/jscpd-report.json ]]; then
+            cp .audit-out/jscpd/jscpd-report.json .audit-out/jscpd.json
+          fi
+          python3 .audit-bin/record-status.py jscpd "ok" "" "$RUN_URL"
+
+      - name: Record jscpd failure
+        if: ${{ inputs.enable_jscpd && steps.jscpd.outcome == 'failure' }}
+        env:
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+        run: python3 .audit-bin/record-status.py jscpd "failed" "jscpd exited non-zero; inspect step logs" "$RUN_URL"
+
+      - name: Run dependency-cruiser (analyze-only)
+        if: ${{ inputs.enable_depcruise }}
+        id: depcruise
+        continue-on-error: true
+        env:
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+        run: |
+          set -euo pipefail
+          CONFIG=""
+          for candidate in .dependency-cruiser.cjs .dependency-cruiser.js .dependency-cruiser.json; do
+            if [[ -f "$candidate" ]]; then
+              CONFIG="$candidate"
+              break
+            fi
+          done
+          if [[ -z "$CONFIG" ]]; then
+            python3 .audit-bin/record-status.py depcruise "skipped (n/a)" "no .dependency-cruiser config found" "$RUN_URL"
+            exit 0
+          fi
+          npx --yes "dependency-cruiser@${DEPCRUISE_VERSION}" --config "$CONFIG" --output-type json src > .audit-out/depcruise.json
+          python3 .audit-bin/record-status.py depcruise "ok" "" "$RUN_URL"
+
+      - name: Record dependency-cruiser failure
+        if: ${{ inputs.enable_depcruise && steps.depcruise.outcome == 'failure' }}
+        env:
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+        run: python3 .audit-bin/record-status.py depcruise "failed" "dependency-cruiser exited non-zero; inspect step logs" "$RUN_URL"
+
+      - name: Run Opengrep (analyze-only)
+        if: ${{ inputs.enable_opengrep }}
+        id: opengrep
+        continue-on-error: true
+        env:
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+        run: |
+          set -euo pipefail
+          RULES_FILE=".audit-tooling/static-analysis/opengrep/legacy-rules.yaml"
+          if [[ ! -f "$RULES_FILE" ]]; then
+            python3 .audit-bin/record-status.py opengrep "skipped (n/a)" "shared Opengrep rules file not found at ref" "$RUN_URL"
+            exit 0
+          fi
+          BIN="/tmp/opengrep-${OPENGREP_VERSION}-manylinux_x86"
+          curl -fsSL -o "$BIN" \
+            "https://github.com/opengrep/opengrep/releases/download/v${OPENGREP_VERSION}/opengrep_manylinux_x86" \
+            || { echo "ERROR: failed to download Opengrep v${OPENGREP_VERSION}" >&2; exit 1; }
+          # TODO-VERIFY-SHA256: Verify Opengrep binary digest against official release checksums before chmod +x.
+          mv "$BIN" .audit-bin/opengrep
+          chmod +x .audit-bin/opengrep
+          .audit-bin/opengrep scan --config "$RULES_FILE" --json --output .audit-out/opengrep.json .
+          python3 .audit-bin/record-status.py opengrep "ok" "" "$RUN_URL"
+
+      - name: Record Opengrep failure
+        if: ${{ inputs.enable_opengrep && steps.opengrep.outcome == 'failure' }}
+        env:
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+        run: python3 .audit-bin/record-status.py opengrep "failed" "opengrep exited non-zero; inspect step logs" "$RUN_URL"
+
+      - name: Run SQLFluff lint (report-only, never fix)
+        if: ${{ inputs.enable_sqlfluff }}
+        id: sqlfluff
+        continue-on-error: true
+        env:
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+        run: |
+          set -euo pipefail
+          if ! find . -maxdepth 5 -name '*.sql' -not -path './.git/*' -not -path './.audit-*/*' | grep -q .; then
+            python3 .audit-bin/record-status.py sqlfluff "skipped (n/a)" "no .sql files found" "$RUN_URL"
+            exit 0
+          fi
+          python3 -m pip install --quiet "sqlfluff==${SQLFLUFF_VERSION}"
+          sqlfluff lint --dialect postgres --format json . > .audit-out/sqlfluff.json || true
+          if [[ -s .audit-out/sqlfluff.json ]]; then
+            python3 .audit-bin/record-status.py sqlfluff "ok" "" "$RUN_URL"
+          else
+            python3 .audit-bin/record-status.py sqlfluff "failed" "sqlfluff produced empty output" "$RUN_URL"
+            exit 1
+          fi
+
+      - name: Record SQLFluff failure
+        if: ${{ inputs.enable_sqlfluff && steps.sqlfluff.outcome == 'failure' }}
+        env:
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+        run: python3 .audit-bin/record-status.py sqlfluff "failed" "sqlfluff exited non-zero; inspect step logs" "$RUN_URL"
+
+      - name: Run Squawk on incremental *.up.sql migrations (analyze-only)
+        if: ${{ inputs.enable_squawk }}
+        id: squawk
+        continue-on-error: true
+        env:
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+        run: |
+          set -euo pipefail
+          mapfile -t UP_SQL < <(find . -maxdepth 6 -name '*.up.sql' -not -path './.git/*' -not -path './sql/migrations/tests/*' -not -path './sql/init/*')
+          if [[ ${#UP_SQL[@]} -eq 0 ]]; then
+            python3 .audit-bin/record-status.py squawk "skipped (n/a)" "no incremental *.up.sql files found" "$RUN_URL"
+            exit 0
+          fi
+          BIN="/tmp/squawk-${SQUAWK_VERSION}-linux-x86_64"
+          curl -fsSL -o "$BIN" \
+            "https://github.com/sbdchd/squawk/releases/download/v${SQUAWK_VERSION}/squawk-linux-x86_64"
+          # TODO-VERIFY-SHA256: Verify Squawk binary digest against official release checksums before chmod +x.
+          mv "$BIN" .audit-bin/squawk
+          chmod +x .audit-bin/squawk
+          .audit-bin/squawk --reporter json "${UP_SQL[@]}" > .audit-out/squawk.json || true
+          if [[ -s .audit-out/squawk.json ]]; then
+            python3 .audit-bin/record-status.py squawk "ok" "" "$RUN_URL"
+          else
+            python3 .audit-bin/record-status.py squawk "failed" "squawk produced empty output" "$RUN_URL"
+            exit 1
+          fi
+
+      - name: Record Squawk failure
+        if: ${{ inputs.enable_squawk && steps.squawk.outcome == 'failure' }}
+        env:
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+        run: python3 .audit-bin/record-status.py squawk "failed" "squawk exited non-zero; inspect step logs" "$RUN_URL"
+
+      - name: Run KubeLinter (analyze-only)
+        if: ${{ inputs.enable_kubelinter }}
+        id: kubelinter
+        continue-on-error: true
+        env:
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+        run: |
+          set -euo pipefail
+          ARCHIVE="/tmp/kube-linter-${KUBELINTER_VERSION}-linux.tar.gz"
+          curl -fsSL -o "$ARCHIVE" \
+            "https://github.com/stackrox/kube-linter/releases/download/v${KUBELINTER_VERSION}/kube-linter-linux.tar.gz"
+          # TODO-VERIFY-SHA256: Verify kube-linter tarball digest against official checksums.txt before extraction.
+          tar -xzf "$ARCHIVE" -C .audit-bin kube-linter
+          rm -f "$ARCHIVE"
+          CONFIG_ARGS=()
+          if [[ -f .kube-linter.yaml ]]; then
+            CONFIG_ARGS=(--config .kube-linter.yaml)
+          fi
+          .audit-bin/kube-linter lint "${CONFIG_ARGS[@]}" --format json . > .audit-out/kubelinter.json || true
+          if [[ -s .audit-out/kubelinter.json ]]; then
+            python3 .audit-bin/record-status.py kubelinter "ok" "" "$RUN_URL"
+          else
+            python3 .audit-bin/record-status.py kubelinter "failed" "kube-linter produced empty output" "$RUN_URL"
+            exit 1
+          fi
+
+      - name: Record KubeLinter failure
+        if: ${{ inputs.enable_kubelinter && steps.kubelinter.outcome == 'failure' }}
+        env:
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+        run: python3 .audit-bin/record-status.py kubelinter "failed" "kube-linter exited non-zero; inspect step logs" "$RUN_URL"
+
+      - name: Run flux-local (read-only)
+        if: ${{ inputs.enable_flux_local }}
+        id: flux_local
+        continue-on-error: true
+        env:
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet "flux-local==${FLUX_LOCAL_VERSION}"
+          if flux-local test --enable-helm --all-namespaces --path . > .audit-out/flux-local.log 2>&1; then
+            echo '{"errors":[]}' > .audit-out/flux-local.json
+            python3 .audit-bin/record-status.py flux-local "ok" "" "$RUN_URL"
+          else
+            python3 - <<'PY'
+          import json, pathlib
+          log_text = pathlib.Path(".audit-out/flux-local.log").read_text(encoding="utf-8", errors="replace")
+          lines = [ln.strip() for ln in log_text.splitlines() if ln.strip()][-20:]
+          pathlib.Path(".audit-out/flux-local.json").write_text(
+              json.dumps({"errors": [{"rule": "flux-local-test", "message": ln} for ln in lines]}, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          PY
+            python3 .audit-bin/record-status.py flux-local "failed" "flux-local test reported errors" "$RUN_URL"
+          fi
+
+      - name: Record flux-local failure
+        if: ${{ inputs.enable_flux_local && steps.flux_local.outcome == 'failure' }}
+        env:
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+        run: python3 .audit-bin/record-status.py flux-local "failed" "flux-local exited non-zero; inspect step logs" "$RUN_URL"
+
+      - name: Run read-only DB metadata snapshot
+        if: ${{ inputs.enable_db_readonly }}
+        id: db_readonly
+        continue-on-error: true
+        env:
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+          DB_READONLY_DSN: ${{ secrets.db_readonly_dsn }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${DB_READONLY_DSN}" ]]; then
+            python3 .audit-bin/record-status.py db-readonly "skipped (n/a)" "db_readonly_dsn secret not configured (read-only role required)" "$RUN_URL"
+            exit 0
+          fi
+          SQL_FILE=".audit-tooling/static-analysis/templates/sql/pg-unused-objects.sql"
+          if [[ ! -f "$SQL_FILE" ]]; then
+            python3 .audit-bin/record-status.py db-readonly "skipped (n/a)" "pg-unused-objects.sql not found at ref" "$RUN_URL"
+            exit 0
+          fi
+          # Refuse to execute any SQL file containing write/DDL statements.
+          if grep -Eiq '\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|GRANT|REVOKE)\b' "$SQL_FILE"; then
+            python3 .audit-bin/record-status.py db-readonly "failed" "SQL safety check rejected non-SELECT keyword" "$RUN_URL"
+            exit 1
+          fi
+          if ! command -v psql >/dev/null 2>&1; then
+            python3 .audit-bin/record-status.py db-readonly "failed" "psql client not installed on runner" "$RUN_URL"
+            exit 1
+          fi
+          PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=15000' \
+            psql --no-psqlrc --tuples-only --no-align -v ON_ERROR_STOP=1 "$DB_READONLY_DSN" -f "$SQL_FILE" \
+            > .audit-out/db-readonly.raw
+          python3 - <<'PY'
+          import json, pathlib
+          raw = pathlib.Path(".audit-out/db-readonly.raw").read_text(encoding="utf-8").strip()
+          try:
+              data = json.loads(raw) if raw else {}
+          except json.JSONDecodeError:
+              data = {"note": "pg-unused-objects.sql returned non-JSON tabular output; see artifact logs", "unused_indexes": [], "zombie_tables": []}
+          pathlib.Path(".audit-out/db-readonly.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+          PY
+          python3 .audit-bin/record-status.py db-readonly "ok" "" "$RUN_URL"
+
+      - name: Record db-readonly failure
+        if: ${{ inputs.enable_db_readonly && steps.db_readonly.outcome == 'failure' }}
+        env:
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+        run: python3 .audit-bin/record-status.py db-readonly "failed" "read-only DB snapshot failed; inspect step logs" "$RUN_URL"
+
+      - name: Render 6-section weekly Markdown report
+        env:
+          REPO_LABEL: ${{ steps.meta.outputs.repo_label }}
+          WEEK: ${{ steps.meta.outputs.week }}
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+          START_EPOCH: ${{ steps.meta.outputs.start_epoch }}
+          BRANCH: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          MIN_INDEX_MB: ${{ inputs.min_index_mb }}
+          MIN_STATS_DAYS: ${{ inputs.min_stats_days }}
+        run: |
+          set -euo pipefail
+          END_EPOCH="$(date -u +%s)"
+          ELAPSED_SEC=$((END_EPOCH - START_EPOCH))
+          ELAPSED="$((ELAPSED_SEC / 60))m $((ELAPSED_SEC % 60))s"
+
+          ARGS=(
+            --repo "$REPO_LABEL"
+            --sha "$SHA"
+            --branch "$BRANCH"
+            --week "$WEEK"
+            --run-url "$RUN_URL"
+            --elapsed "$ELAPSED"
+            --git-repo .
+            --status-json .audit-out/status.json
+            --min-index-mb "$MIN_INDEX_MB"
+            --min-stats-days "$MIN_STATS_DAYS"
+            --output .audit-out/weekly-report.md
+            --output-baseline-json .audit-out/baseline.json
+          )
+
+          for pair in \
+            "knip:.audit-out/knip.json" \
+            "deadcode:.audit-out/deadcode.json" \
+            "deadcode-test:.audit-out/deadcode-test.json" \
+            "golangci:.audit-out/golangci.json" \
+            "jscpd:.audit-out/jscpd.json" \
+            "depcruise:.audit-out/depcruise.json" \
+            "opengrep:.audit-out/opengrep.json" \
+            "sqlfluff:.audit-out/sqlfluff.json" \
+            "squawk:.audit-out/squawk.json" \
+            "kubelinter:.audit-out/kubelinter.json" \
+            "flux-local:.audit-out/flux-local.json" \
+            "db-readonly:.audit-out/db-readonly.json"; do
+            flag="${pair%%:*}"
+            path="${pair#*:}"
+            if [[ -f "$path" ]]; then
+              ARGS+=("--${flag}" "$path")
+            fi
+          done
+
+          if [[ -f .audit-baseline/prev-baseline.json ]]; then
+            ARGS+=(--prev-baseline-json .audit-baseline/prev-baseline.json)
+          fi
+
+          python3 .audit-tooling/static-analysis/scripts/render_weekly_report.py "${ARGS[@]}"
+          cat .audit-out/weekly-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload weekly report & baseline artifact
+        uses: actions/upload-artifact@v4 # TODO-PIN-SHA
+        with:
+          name: ${{ steps.meta.outputs.artifact_name }}
+          path: |
+            .audit-out/weekly-report.md
+            .audit-out/baseline.json
+            .audit-out/status.json
+          retention-days: 90
+          if-no-files-found: error
+
+  upsert-issue:
+    name: Upsert weekly audit Issue (opt-in)
+    needs: audit
+    if: ${{ inputs.upsert_issue == true && needs.audit.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Callers MUST grant `issues: write` only when setting `upsert_issue: true`.
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out issue upsert helper
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned in repo)
+        with:
+          repository: shipyard-kit/.github
+          ref: ${{ inputs.opengrep_rules_ref }}
+          path: .audit-tooling
+          sparse-checkout: static-analysis/scripts
+          persist-credentials: false
+
+      - name: Download weekly report artifact
+        uses: actions/download-artifact@v4 # TODO-PIN-SHA
+        with:
+          name: ${{ needs.audit.outputs.report_artifact_name }}
+          path: .audit-out
+
+      - name: Upsert weekly audit Issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO_LABEL: ${{ inputs.repo_label || github.repository }}
+          WEEK: ${{ needs.audit.outputs.week }}
+          ISSUE_LABEL: ${{ inputs.issue_label }}
+        run: |
+          set -euo pipefail
+          bash .audit-tooling/static-analysis/scripts/upsert_weekly_issue.sh \
+            --repo "$REPO_LABEL" \
+            --week "$WEEK" \
+            --label "$ISSUE_LABEL" \
+            --body-file .audit-out/weekly-report.md

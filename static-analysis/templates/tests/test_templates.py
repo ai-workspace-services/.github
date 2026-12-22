@@ -166,7 +166,7 @@ class TemplateValidationTests(unittest.TestCase):
             )
             self.assertIsNone(
                 FAKE_HEX_SHA40.search(raw),
-                f"{name} must use <PINNED_COMMIT_SHA>, not a hardcoded 40-hex SHA",
+                f"{name} must track @main for non-core audit callers, not a hardcoded 40-hex SHA",
             )
             self.assertIsNone(
                 FAKE_HEX_SHA256.search(raw),
@@ -176,7 +176,7 @@ class TemplateValidationTests(unittest.TestCase):
             job = data["jobs"]["audit"]
             self.assertEqual(
                 job["uses"],
-                "shipyard-kit/.github/.github/workflows/reusable-static-audit.yml@<PINNED_COMMIT_SHA>",
+                "shipyard-kit/.github/.github/workflows/reusable-static-audit.yml@main",
             )
             self.assertFalse(job["with"]["upsert_issue"])
 

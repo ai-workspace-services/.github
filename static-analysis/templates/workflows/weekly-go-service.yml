@@ -4,7 +4,7 @@
 # `shipyard-kit/content-service`).
 #
 # Before enabling:
-# 1. Replace `<PINNED_COMMIT_SHA>` with the reviewed commit SHA of `shipyard-kit/.github`.
+# 1. Non-core analyze-only weekly audit workflows track `@main` of `shipyard-kit/.github`.
 # 2. Copy `static-analysis/templates/configs/golangci.yml` -> `.golangci.yml` and
 #    `jscpd.yaml` -> `.jscpd.yaml` (adjust module path in `depguard` rules).
 # 3. For `shipyard-kit/accounts` Phase 3 SQL debt checks, copy `sqlfluff.ini` -> `.sqlfluff`
@@ -39,8 +39,8 @@ concurrency:
 
 jobs:
   audit:
-    # Replace <PINNED_COMMIT_SHA> with the reviewed commit SHA from shipyard-kit/.github.
-    uses: shipyard-kit/.github/.github/workflows/reusable-static-audit.yml@<PINNED_COMMIT_SHA>
+    # Non-core analyze-only weekly audit workflow tracks @main of shipyard-kit/.github.
+    uses: shipyard-kit/.github/.github/workflows/reusable-static-audit.yml@main
     with:
       stack: go
       repo_label: ${{ github.repository }}

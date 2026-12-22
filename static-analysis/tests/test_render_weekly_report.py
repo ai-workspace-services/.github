@@ -438,6 +438,20 @@ class TestRenderWeeklyReport(unittest.TestCase):
         self.assertNotIn("git commit", raw)
         self.assertNotIn("sqlfluff fix", raw)
         self.assertNotIn("--auto-fix", raw)
+        self.assertNotIn("TODO-PIN-SHA", raw)
+        self.assertNotIn("TODO-VERIFY-SHA256", raw)
+
+        import re
+
+        uses_refs = re.findall(r"^\s*uses:\s*(\S+)", raw, flags=re.MULTILINE)
+        self.assertGreaterEqual(len(uses_refs), 7)
+        for ref in uses_refs:
+            self.assertRegex(
+                ref,
+                r"@[0-9a-f]{40}$",
+                f"Expected commit SHA pin for action ref: {ref}",
+            )
+        self.assertGreaterEqual(raw.count("sha256sum -c -"), 4)
 
 
 if __name__ == "__main__":

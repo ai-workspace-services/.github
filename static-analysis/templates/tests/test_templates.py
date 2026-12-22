@@ -219,14 +219,26 @@ class TemplateValidationTests(unittest.TestCase):
             f"Forbidden SQL keyword found in executable SQL: {forbidden_match}",
         )
 
+        # Ensure raw file (including comments) also passes reusable-static-audit.yml's grep guard.
+        workflow_raw_forbidden = re.search(
+            r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|GRANT|REVOKE)\b",
+            raw,
+            re.IGNORECASE,
+        )
+        self.assertIsNone(
+            workflow_raw_forbidden,
+            f"Forbidden SQL keyword found in raw SQL file: {workflow_raw_forbidden}",
+        )
+
         statements = [stmt.strip() for stmt in stripped.split(";") if stmt.strip()]
-        self.assertGreaterEqual(len(statements), 3)
-        for stmt in statements:
-            self.assertRegex(
-                stmt,
-                re.compile(r"^(SELECT|WITH)\b", re.IGNORECASE),
-                f"Non-read-only SQL statement found: {stmt[:60]!r}",
-            )
+        self.assertEqual(len(statements), 1)
+        stmt = statements[0]
+        self.assertRegex(
+            stmt,
+            re.compile(r"^WITH\b", re.IGNORECASE),
+            f"Non-CTE read-only SQL statement found: {stmt[:60]!r}",
+        )
+        self.assertIn("json_build_object", stmt)
 
         for required_view in (
             "pg_stat_user_indexes",
@@ -237,11 +249,24 @@ class TemplateValidationTests(unittest.TestCase):
             "idx_scan = 0",
             "16 * 1024 * 1024",
             "INTERVAL ''",
+            "LIMIT 50",
+            "unused_indexes",
+            "zombie_tables",
+            "stats_reset_days",
         ):
             self.assertIn(required_view, stripped)
         self.assertIn("30 days", raw)
         self.assertIn("indisprimary", stripped)
         self.assertIn("indisunique", stripped)
+        for json_key in (
+            "'stats_reset_at'",
+            "'stats_reset_days'",
+            "'stats_status'",
+            "'database'",
+            "'unused_indexes'",
+            "'zombie_tables'",
+        ):
+            self.assertIn(json_key, raw)
 
     def test_no_legacy_dot_github_refs_anywhere(self) -> None:
         for path in TEMPLATES_ROOT.rglob("*"):

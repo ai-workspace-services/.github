@@ -37,8 +37,8 @@ concurrency:
 
 jobs:
   audit:
-    # Replace <PINNED_COMMIT_SHA> with the reviewed commit SHA from shipyard-kit/.github.
-    uses: shipyard-kit/.github/.github/workflows/reusable-static-audit.yml@<PINNED_COMMIT_SHA>
+    # Non-core analyze-only weekly audit workflow tracks @main of shipyard-kit/.github.
+    uses: shipyard-kit/.github/.github/workflows/reusable-static-audit.yml@main
     with:
       stack: gitops-yaml
       repo_label: ${{ github.repository }}

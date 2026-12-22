@@ -17,7 +17,7 @@ Analyze-only configuration templates, read-only SQL catalog audit script, and co
 4. **`DROP INDEX CONCURRENTLY` caution**: `pg-unused-objects.sql` inspects catalog metadata only (`pg_stat_user_indexes`, `pg_stat_user_tables`, `pg_relation_size`, `pg_stat_database.stats_reset`). It enforces `idx_scan = 0`, non-PK/non-unique, `>= 16 MB`, and `stats_reset >= 30 days`. Never drop indexes automatically: verify primary vs. replica scan counts and batch/seasonal workloads first, then execute `CONCURRENTLY` manually outside a transaction block with a rollback DDL saved.
 5. **No historical migration rewrites**: `.sqlfluff` runs in report-only debt mode and `.squawk.toml` targets incremental `*.up.sql` migrations only (excluding `sql/migrations/tests/` and `sql/init/`). Never bulk-reformat applied migrations.
 6. **GitOps remains YAML-only**: Target GitOps repositories (`cloud-neutral-infra/gitops`) copy only `.kube-linter.yaml` and the caller workflow YAML. Zero `.json` config files or custom shell audit scripts are added to `gitops`.
-7. **Pin reviewed commit SHAs**: Replace `<PINNED_COMMIT_SHA>` in caller workflows with the reviewed commit SHA of `shipyard-kit/.github` before enabling in production repos.
+7. **Non-core audit callers use `@main`**: Pilot read-only weekly audit caller workflows reference `shipyard-kit/.github/.github/workflows/reusable-static-audit.yml@main` for zero-friction template updates. Core release/deploy workflows and all actions/binaries inside `reusable-static-audit.yml` remain strictly pinned to commit SHAs and official SHA-256 digests.
 
 ---
 

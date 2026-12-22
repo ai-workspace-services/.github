@@ -265,6 +265,24 @@ jobs:
           p.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
           PY
 
+      - name: Install JS/TS dependencies (read-only, for knip/depcruise)
+        if: ${{ inputs.enable_knip || inputs.enable_depcruise }}
+        id: js_deps
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          if [[ ! -f package.json ]]; then
+            exit 0
+          fi
+          if [[ -f yarn.lock ]]; then
+            corepack enable
+            yarn install --immutable
+          elif [[ -f package-lock.json ]]; then
+            npm ci
+          else
+            echo "No yarn.lock or package-lock.json found; skipping JS dependency install"
+          fi
+
       - name: Run knip (analyze-only)
         if: ${{ inputs.enable_knip }}
         id: knip
@@ -277,8 +295,14 @@ jobs:
             python3 .audit-bin/record-status.py knip "skipped (n/a)" "package.json not found" "$RUN_URL"
             exit 0
           fi
-          npx --yes "knip@${KNIP_VERSION}" --reporter json > .audit-out/knip.json
-          python3 .audit-bin/record-status.py knip "ok" "" "$RUN_URL"
+          RC=0
+          npx --yes "knip@${KNIP_VERSION}" --reporter json > .audit-out/knip.json || RC=$?
+          if [[ -s .audit-out/knip.json ]] && python3 -c 'import json; json.load(open(".audit-out/knip.json", encoding="utf-8"))' && [[ "$RC" -eq 0 || "$RC" -eq 1 ]]; then
+            python3 .audit-bin/record-status.py knip "ok" "" "$RUN_URL"
+          else
+            echo "knip failed (rc=${RC}) or emitted invalid JSON" >&2
+            exit 1
+          fi
 
       - name: Record knip failure
         if: ${{ inputs.enable_knip && steps.knip.outcome == 'failure' }}
@@ -391,8 +415,14 @@ jobs:
             python3 .audit-bin/record-status.py depcruise "skipped (n/a)" "no .dependency-cruiser config found" "$RUN_URL"
             exit 0
           fi
-          npx --yes "dependency-cruiser@${DEPCRUISE_VERSION}" --config "$CONFIG" --output-type json src > .audit-out/depcruise.json
-          python3 .audit-bin/record-status.py depcruise "ok" "" "$RUN_URL"
+          RC=0
+          npx --yes "dependency-cruiser@${DEPCRUISE_VERSION}" --config "$CONFIG" --output-type json src > .audit-out/depcruise.json || RC=$?
+          if [[ -s .audit-out/depcruise.json ]] && python3 -c 'import json; json.load(open(".audit-out/depcruise.json", encoding="utf-8"))'; then
+            python3 .audit-bin/record-status.py depcruise "ok" "" "$RUN_URL"
+          else
+            echo "dependency-cruiser failed (rc=${RC}) or emitted invalid JSON" >&2
+            exit 1
+          fi
 
       - name: Record dependency-cruiser failure
         if: ${{ inputs.enable_depcruise && steps.depcruise.outcome == 'failure' }}

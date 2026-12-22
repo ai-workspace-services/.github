@@ -108,9 +108,25 @@ if [[ -n "$BASELINE_JSON" && -f "$BASELINE_JSON" ]]; then
   python3 - "$BASELINE_JSON" "$TMP_BODY" <<'PYEOF'
 import json, pathlib, sys
 baseline = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+body_path = pathlib.Path(sys.argv[2])
+body = body_path.read_text(encoding="utf-8")
+# Reserve space for the HTML comment inside GitHub's 65536-char Issue body limit.
+MAX_TOTAL = 64000
 compact = json.dumps(baseline, ensure_ascii=False, separators=(",", ":"))
-with pathlib.Path(sys.argv[2]).open("a", encoding="utf-8") as fh:
-    fh.write("\n\n<!-- static-audit-baseline:" + compact + " -->\n")
+comment = "\n\n<!-- static-audit-baseline:" + compact + " -->\n"
+if len(body) + len(comment) > MAX_TOTAL:
+    # Keep compact numeric/metadata summary only so week-over-week metric deltas still work.
+    slim = {
+        k: v for k, v in baseline.items()
+        if isinstance(v, (int, float, str, bool)) or v is None
+        or k in ("metrics", "counts", "week", "repo", "sha", "branch", "summary")
+    }
+    compact = json.dumps(slim, ensure_ascii=False, separators=(",", ":"))
+    comment = "\n\n<!-- static-audit-baseline:" + compact + " -->\n"
+if len(body) + len(comment) > MAX_TOTAL:
+    keep = max(0, MAX_TOTAL - len(comment) - 120)
+    body = body[:keep] + "\n\n> *(Report truncated to fit GitHub Issue 65,536-char limit; see workflow artifact for full Markdown.)*\n"
+body_path.write_text(body + comment, encoding="utf-8")
 PYEOF
   EFFECTIVE_BODY_FILE="$TMP_BODY"
 fi

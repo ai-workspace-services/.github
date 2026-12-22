@@ -152,7 +152,7 @@ env:
   SQUAWK_SHA256: "c69a8e08f32e27a522cb7bacacda682377ea61ec39ff517a4ed795438551fc80" # squawk-linux-x64
   # Package-manager pinned versions (verified via Go sumdb / npm / PyPI exact version pinning):
   DEADCODE_VERSION: "v0.34.0"
-  KNIP_VERSION: "5.58.1"
+  KNIP_VERSION: "6.57.0"
   JSCPD_VERSION: "4.0.5"
   DEPCRUISE_VERSION: "16.10.2"
   SQLFLUFF_VERSION: "3.4.0"
@@ -203,7 +203,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5 (verified)
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
       - name: Set up Node.js (when JS/TS checks enabled)
         if: ${{ inputs.enable_knip || inputs.enable_jscpd || inputs.enable_depcruise }}
@@ -384,7 +384,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p .audit-out/jscpd
-          npx --yes "jscpd@${JSCPD_VERSION}" --reporters json --output .audit-out/jscpd .
+          npx --yes "jscpd@${JSCPD_VERSION}" --reporters json --output .audit-out/jscpd --min-lines 10 --min-tokens 50 --ignore "**/node_modules/**,**/.next/**,**/dist/**,**/out/**,**/build/**,**/.audit-tooling/**,**/.audit-out/**,**/.audit-bin/**,**/coverage/**,**/vendor/**" .
           if [[ -f .audit-out/jscpd/jscpd-report.json ]]; then
             cp .audit-out/jscpd/jscpd-report.json .audit-out/jscpd.json
           fi

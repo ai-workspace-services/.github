@@ -1,0 +1,69 @@
+# Weekly analyze-only database catalog audit caller template (`db-readonly`).
+# Copy to `.github/workflows/weekly-db-readonly-audit.yml` in `shipyard-kit/postgresql`
+# (ONLY after canonical repo reconciliation between `shipyard-kit/postgresql` and
+# `cloud-neutral-infra/postgresql.svc.plus` is agreed).
+#
+# STRICT SECURITY GATES:
+# - Disabled by default via repository variable: `vars.ENABLE_DB_READONLY_AUDIT == 'true'`.
+# - Do NOT enable until a dedicated least-privilege read-only auditor role AND a
+#   READ REPLICA DSN delivered via Vault OIDC (never a superuser or primary R/W DSN)
+#   are configured and verified.
+# - Runs `static-analysis/templates/sql/pg-unused-objects.sql` (catalog SELECT only;
+#   zero business row reads, zero DDL/DML).
+# - Never drops indexes or modifies tables. Any remediation requires human review and
+#   manual `CONCURRENTLY` execution outside a transaction block.
+# - History note: `fetch_days: 95` fetches enough git history for 90-day churn ranking
+#   (equivalent to `fetch-depth: 0` or a 95-day shallow clone).
+
+name: Weekly Static Audit (DB Read-Only)
+
+on:
+  schedule:
+    # Mondays 03:00 UTC
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      report_week:
+        description: "Optional ISO week override (YYYY-Www)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  # Uncomment ONLY if you set `upsert_issue: true` below:
+  # issues: write
+
+concurrency:
+  group: weekly-db-readonly-audit-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    if: vars.ENABLE_DB_READONLY_AUDIT == 'true'
+    # Replace <PINNED_COMMIT_SHA> with the reviewed commit SHA from shipyard-kit/.github.
+    uses: shipyard-kit/.github/.github/workflows/reusable-static-audit.yml@<PINNED_COMMIT_SHA>
+    with:
+      stack: db-readonly
+      repo_label: ${{ github.repository }}
+      opengrep_rules_ref: main
+      enable_knip: false
+      enable_deadcode: false
+      enable_golangci: false
+      enable_jscpd: false
+      enable_depcruise: false
+      enable_opengrep: true
+      enable_sqlfluff: false
+      enable_squawk: false
+      enable_kubelinter: false
+      enable_flux_local: false
+      enable_db_readonly: true
+      # Fetch ~95 days of git history for 90-day churn hotspot scoring (or use full history).
+      fetch_days: 95
+      upsert_issue: false
+      issue_label: tech-debt-audit
+      report_week: ${{ inputs.report_week || '' }}
+    secrets:
+      # Inject via Vault OIDC -> least-privilege read-only role pointing to a READ REPLICA.
+      # NEVER store a superuser or primary read/write connection string in this secret.
+      db_readonly_dsn: ${{ secrets.DB_READONLY_REPLICA_DSN }}

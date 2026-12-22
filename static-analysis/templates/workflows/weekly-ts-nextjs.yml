@@ -1,0 +1,61 @@
+# Weekly analyze-only static audit caller template for TypeScript / Next.js repositories.
+# Copy to `.github/workflows/weekly-static-audit.yml` in the target repo (e.g. `shipyard-kit/portal`).
+#
+# Before enabling:
+# 1. Replace `<PINNED_COMMIT_SHA>` with the reviewed commit SHA of `shipyard-kit/.github`
+#    (never float on `@main` for production org workflows).
+# 2. Copy `static-analysis/templates/configs/knip.yaml` -> `knip.yaml`,
+#    `dependency-cruiser.cjs` -> `.dependency-cruiser.cjs`, and `jscpd.yaml` -> `.jscpd.yaml`.
+# 3. For pure TS Cloudflare Workers (e.g. `xconnect-controller-edge`), disable `enable_depcruise`
+#    if not needed and tailor `knip.yaml` entrypoints per template comments.
+# 4. History note: this workflow requests `fetch_days: 95` inside the reusable workflow for
+#    90-day churn hotspot ranking (equivalent to `fetch-depth: 0` or shallow 95-day clone).
+#    NEVER pass write/mutation flags or push commits from this workflow.
+
+name: Weekly Static Audit (TS / Next.js)
+
+on:
+  schedule:
+    # Mondays 02:15 UTC (staggered per repo to spread runner load)
+    - cron: "15 2 * * 1"
+  workflow_dispatch:
+    inputs:
+      report_week:
+        description: "Optional ISO week override (YYYY-Www)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  # Uncomment ONLY if you set `upsert_issue: true` below:
+  # issues: write
+
+concurrency:
+  group: weekly-static-audit-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    # Replace <PINNED_COMMIT_SHA> with the reviewed commit SHA from shipyard-kit/.github.
+    uses: shipyard-kit/.github/.github/workflows/reusable-static-audit.yml@<PINNED_COMMIT_SHA>
+    with:
+      stack: ts-nextjs
+      repo_label: ${{ github.repository }}
+      opengrep_rules_ref: main
+      enable_knip: true
+      enable_deadcode: false
+      enable_golangci: false
+      enable_jscpd: true
+      enable_depcruise: true
+      enable_opengrep: true
+      enable_sqlfluff: false
+      enable_squawk: false
+      enable_kubelinter: false
+      enable_flux_local: false
+      enable_db_readonly: false
+      # Fetch ~95 days of git history for 90-day churn hotspot scoring (or use full history).
+      fetch_days: 95
+      upsert_issue: false
+      issue_label: tech-debt-audit
+      report_week: ${{ inputs.report_week || '' }}

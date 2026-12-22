@@ -1,0 +1,122 @@
+# Analyze-only Knip configuration template for Next.js App Router + Cloudflare OpenNext repositories.
+# Copy to repository root as `knip.yaml` (or adapt to `knip.json` if preferred).
+# Target baseline: shipyard-kit/portal (Next.js App Router, Vitest, Playwright, Contentlayer,
+# OpenNext Cloudflare Worker, static-dashboard sub-app, and Node `.mjs`/`.cjs` build scripts).
+#
+# TS Worker variant (e.g. `shipyard-kit/xconnect-controller-edge` or `content-service/workers/content-edge`):
+#   - Replace `next` / `contentlayer` entry patterns with:
+#       entry:
+#         - "src/index.ts!"
+#         - "src/**/*.test.ts"
+#   - Replace `project` with `["src/**/*.ts", "tests/**/*.ts"]`.
+#   - Keep `wrangler.jsonc` / `wrangler.toml` entrypoints in `ignore` or plugin config if not auto-detected.
+
+$schema: https://unpkg.com/knip@5/schema.json
+
+# Primary entry points that static import tracing cannot infer automatically.
+entry:
+  - "src/app/**/page.{ts,tsx}"
+  - "src/app/**/layout.{ts,tsx}"
+  - "src/app/**/loading.{ts,tsx}"
+  - "src/app/**/error.{ts,tsx}"
+  - "src/app/**/not-found.{ts,tsx}"
+  - "src/app/**/route.{ts,tsx}"
+  - "src/app/**/template.{ts,tsx}"
+  - "src/app/**/default.{ts,tsx}"
+  - "src/app/**/opengraph-image.{ts,tsx}"
+  - "src/app/**/sitemap.{ts,tsx}"
+  - "src/app/**/robots.{ts,tsx}"
+  - "src/middleware.ts"
+  - "instrumentation.ts"
+  - "contentlayer.config.ts"
+  - "open-next.config.ts"
+  - "next.config.{js,mjs,cjs,ts}"
+  - "tailwind.config.{js,cjs,ts}"
+  - "postcss.config.{js,mjs,cjs,ts}"
+  # Sub-app: static-dashboard (built independently by Dockerfile.static-dashboard)
+  - "static-dashboard/app/**/page.{ts,tsx}"
+  - "static-dashboard/app/**/layout.{ts,tsx}"
+  - "static-dashboard/app/**/route.{ts,tsx}"
+  - "static-dashboard/next.config.{js,mjs,cjs,ts}"
+  - "static-dashboard/tailwind.config.{js,cjs,ts}"
+  - "static-dashboard/postcss.config.{js,mjs,cjs,ts}"
+  # Build / CI / runtime-config scripts invoked from Dockerfile, prebuild.sh, or GitHub Actions
+  - "scripts/*.mjs"
+  - "scripts/*.cjs"
+  - "scripts/generate-content.ts"
+  # Unit & E2E test suites (Vitest + Playwright)
+  - "tests/unit/vitest.config.{ts,mts,js,mjs}"
+  - "tests/e2e/playwright.config.{ts,mts,js,mjs}"
+  - "src/**/*.test.{ts,tsx}"
+  - "scripts/**/*.test.{js,mjs,cjs,ts}"
+  - "tests/**/*.{test,spec}.{ts,tsx,js,mjs}"
+
+project:
+  - "src/**/*.{ts,tsx,js,jsx,mjs,cjs}"
+  - "static-dashboard/**/*.{ts,tsx,js,jsx,mjs,cjs}"
+  - "scripts/**/*.{ts,js,mjs,cjs}"
+  - "tests/**/*.{ts,tsx,js,mjs}"
+  - "!src/**/*.d.ts"
+  - "!static-dashboard/out/**"
+
+ignore:
+  - ".next/**"
+  - ".open-next/**"
+  - ".contentlayer/**"
+  - "static-dashboard/.next/**"
+  - "static-dashboard/out/**"
+  - "public/**"
+  - "coverage/**"
+  - "playwright-report/**"
+  - "test-results/**"
+  - "docs/**"
+  # Known manual / local-dev helper scripts in portal (review periodically)
+  - "scripts/dev/**"
+
+# Dependencies loaded indirectly via Docker preload, Next.js plugins, or CLI scripts.
+# Audit periodically before removing; keep empty unless verified at runtime.
+ignoreDependencies:
+  # Example (verify against Dockerfile / runtime before keeping):
+  # - "dd-trace"
+  # - "opennextjs-cloudflare"
+  # - "next-themes"
+  # - "pdfjs-dist"
+  # - "react-pdf"
+  []
+
+ignoreBinaries:
+  - "opennextjs-cloudflare"
+  - "contentlayer"
+  - "playwright"
+  - "vitest"
+
+# Next.js / Vitest / Playwright plugins are enabled by default in Knip v5.
+# Explicitly declare custom config file locations where non-root paths are used.
+vitest:
+  config:
+    - "tests/unit/vitest.config.ts"
+    - "vitest.config.{ts,mts,js,mjs}"
+
+playwright:
+  config:
+    - "tests/e2e/playwright.config.ts"
+    - "playwright.config.{ts,mts,js,mjs}"
+
+next:
+  config:
+    - "next.config.{js,mjs,cjs,ts}"
+    - "static-dashboard/next.config.{js,mjs,cjs,ts}"
+
+# Report-only rules: keep unused exports/types visible as warnings in weekly audits.
+rules:
+  files: warn
+  dependencies: warn
+  devDependencies: warn
+  unlisted: warn
+  binaries: warn
+  exports: warn
+  types: warn
+  nsExports: warn
+  nsTypes: warn
+  enumMembers: warn
+  duplicates: warn

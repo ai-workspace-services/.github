@@ -1,0 +1,69 @@
+# Analyze-only KubeLinter configuration template (YAML-only — zero .json files or scripts).
+# Copy to repository root as `.kube-linter.yaml` in `cloud-neutral-infra/gitops`.
+#
+# Directory separation guidance (`cloud-neutral-infra/gitops`):
+# - `services/`: Kubernetes / Kustomize / Flux manifests — target for `kube-linter`,
+#   `kubeconform`, and `flux-local` (rendered overlays under `environments/`).
+# - `compose/`: Docker Compose stacks (`web-saas/`, `ai-gateway/`, `ai-memory-hub/`, etc.) —
+#   MUST be excluded from Kubernetes lint checks (`kube-linter` / `kubeconform`).
+# - `iac/`, `topology/`, `schemas/`, `docs/`, `scripts/`: non-K8s manifests; excluded below.
+#
+# Run (read-only JSON report):
+#   kube-linter lint --config .kube-linter.yaml --format json services/ environments/
+
+checks:
+  # Start from KubeLinter recommended defaults and explicitly include high-signal reliability checks.
+  addAllBuiltIn: false
+  include:
+    - "dangling-service"
+    - "deprecated-service-account-field"
+    - "docker-sock"
+    - "drop-net-raw-capability"
+    - "env-var-secret"
+    - "host-ipc"
+    - "host-network"
+    - "host-pid"
+    - "latest-tag"
+    - "liveness-port"
+    - "minimum-three-replicas"
+    - "no-extensions-v1beta"
+    - "no-read-only-root-fs"
+    - "non-isolated-pod"
+    - "privileged-container"
+    - "privilege-escalation-container"
+    - "readiness-port"
+    - "run-as-non-root"
+    - "unset-cpu-requirements"
+    - "unset-memory-requirements"
+    - "wildcard-in-rbac-rules"
+
+  # Ignore paths that are not Kubernetes workload manifests (keeps `services/` vs `compose/` clean).
+  ignorePaths:
+    - "compose/**"
+    - "iac/**"
+    - "topology/**"
+    - "schemas/**"
+    - "docs/**"
+    - "operations/**"
+    - "proposals/**"
+    - "examples/**"
+    - "releases/**"
+    - "scripts/**"
+    - "tests/**"
+    - "security/vault/**"
+    - "vpn-overlay/**"
+    - ".github/**"
+    # Baseline Kustomization / HelmRepository / non-workload CRDs handled by kubeconform/flux-local
+    - "**/kustomization.yaml"
+    - "**/helmrepository.yaml"
+    - "**/gitrepository.yaml"
+
+  # Report-only exclusions for checks known to be noisy on single-node K3s or edge stacks.
+  # Document justification inline before adding any entry.
+  exclude:
+    # Single-node / small K3s pools intentionally run replicas: 1 or cold-standby replicas: 0.
+    - "minimum-three-replicas"
+    # Enable incrementally once NetworkPolicy rollout completes across all namespaces.
+    - "non-isolated-pod"
+
+customChecks: []

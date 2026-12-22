@@ -629,6 +629,33 @@ jobs:
           RUN_URL: ${{ steps.meta.outputs.run_url }}
         run: python3 .audit-bin/record-status.py db-readonly "failed" "read-only DB snapshot failed; inspect step logs" "$RUN_URL"
 
+      - name: Fetch previous baseline from rolling audit Issue (read-only)
+        if: ${{ inputs.enable_opengrep || inputs.enable_knip || inputs.enable_deadcode || inputs.enable_golangci || inputs.enable_jscpd || inputs.enable_depcruise || inputs.enable_sqlfluff || inputs.enable_squawk || inputs.enable_kubelinter || inputs.enable_flux_local }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO_LABEL: ${{ steps.meta.outputs.repo_label }}
+          ISSUE_LABEL: ${{ inputs.issue_label }}
+        run: |
+          set -euo pipefail
+          mkdir -p .audit-baseline
+          MARKER="[${REPO_LABEL}] [rolling-audit]"
+          ISSUES_JSON="$(gh issue list --repo "$REPO_LABEL" --label "$ISSUE_LABEL" --state open --limit 50 --json number,title,body 2>/dev/null || echo '[]')"
+          ISSUES_JSON="$ISSUES_JSON" MARKER="$MARKER" python3 - <<'PYEOF'
+          import json, os, pathlib, re
+          marker = os.environ["MARKER"]
+          issues = json.loads(os.environ.get("ISSUES_JSON") or "[]")
+          for item in issues:
+              if marker in str(item.get("title") or ""):
+                  body = str(item.get("body") or "")
+                  m = re.search(r"<!--\s*static-audit-baseline:(\{.*?\})\s*-->", body, re.DOTALL)
+                  if m:
+                      data = json.loads(m.group(1))
+                      pathlib.Path(".audit-baseline/prev-baseline.json").write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                      print(f"Loaded previous baseline from rolling Issue #{item.get('number')}")
+                  break
+          PYEOF
+
       - name: Render 6-section weekly Markdown report
         env:
           REPO_LABEL: ${{ steps.meta.outputs.repo_label }}
@@ -735,4 +762,6 @@ jobs:
             --repo "$REPO_LABEL" \
             --week "$WEEK" \
             --label "$ISSUE_LABEL" \
+            --mode rolling \
+            --baseline-json .audit-out/baseline.json \
             --body-file .audit-out/weekly-report.md

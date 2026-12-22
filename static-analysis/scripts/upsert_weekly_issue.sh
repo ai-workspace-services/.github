@@ -16,6 +16,8 @@ Options:
   --body-file <path>      Path to rendered Markdown report (required)
   --label <label>         Issue label used for grouping (default: tech-debt-audit)
   --title-prefix <text>   Optional title prefix (default: 周度静态分析与技术债巡检)
+  --mode <rolling|weekly> Issue lifecycle mode (default: rolling — one pinned Issue per repo)
+  --baseline-json <path>  Optional baseline.json embedded as HTML comment for week-over-week diffs
   --dry-run               Print intended gh command without mutating GitHub Issues
   -h, --help              Show this help message
 EOF
@@ -26,6 +28,8 @@ WEEK=""
 BODY_FILE=""
 LABEL="tech-debt-audit"
 TITLE_PREFIX="周度静态分析与技术债巡检"
+MODE="rolling"
+BASELINE_JSON=""
 DRY_RUN="false"
 
 while [[ $# -gt 0 ]]; do
@@ -48,6 +52,14 @@ while [[ $# -gt 0 ]]; do
       ;;
     --title-prefix)
       TITLE_PREFIX="${2:-}"
+      shift 2
+      ;;
+    --mode)
+      MODE="${2:-}"
+      shift 2
+      ;;
+    --baseline-json)
+      BASELINE_JSON="${2:-}"
       shift 2
       ;;
     --dry-run)
@@ -77,8 +89,31 @@ if [[ ! -f "$BODY_FILE" ]]; then
   exit 2
 fi
 
-MARKER="[${REPO}] ${WEEK}"
-TITLE="${TITLE_PREFIX} — ${REPO} (${WEEK}) ${MARKER}"
+if [[ "$MODE" == "rolling" ]]; then
+  MARKER="[${REPO}] [rolling-audit]"
+  TITLE="${TITLE_PREFIX} — ${REPO} (滚动趋势汇总 / 最新: ${WEEK}) ${MARKER}"
+elif [[ "$MODE" == "weekly" ]]; then
+  MARKER="[${REPO}] ${WEEK}"
+  TITLE="${TITLE_PREFIX} — ${REPO} (${WEEK}) ${MARKER}"
+else
+  echo "ERROR: --mode must be 'rolling' or 'weekly' (got: ${MODE})" >&2
+  exit 2
+fi
+
+EFFECTIVE_BODY_FILE="$BODY_FILE"
+if [[ -n "$BASELINE_JSON" && -f "$BASELINE_JSON" ]]; then
+  TMP_BODY="$(mktemp)"
+  trap 'rm -f "$TMP_BODY"' EXIT
+  cp "$BODY_FILE" "$TMP_BODY"
+  python3 - "$BASELINE_JSON" "$TMP_BODY" <<'PYEOF'
+import json, pathlib, sys
+baseline = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+compact = json.dumps(baseline, ensure_ascii=False, separators=(",", ":"))
+with pathlib.Path(sys.argv[2]).open("a", encoding="utf-8") as fh:
+    fh.write("\n\n<!-- static-audit-baseline:" + compact + " -->\n")
+PYEOF
+  EFFECTIVE_BODY_FILE="$TMP_BODY"
+fi
 
 if [[ "$DRY_RUN" == "true" ]]; then
   echo "[dry-run] repo: ${REPO}"
@@ -127,12 +162,12 @@ if [[ -n "$EXISTING_NUMBER" ]]; then
   gh issue edit "$EXISTING_NUMBER" \
     --repo "$REPO" \
     --title "$TITLE" \
-    --body-file "$BODY_FILE"
+    --body-file "$EFFECTIVE_BODY_FILE"
 else
   echo "Creating new issue in ${REPO} for ${WEEK}"
   gh issue create \
     --repo "$REPO" \
     --label "$LABEL" \
     --title "$TITLE" \
-    --body-file "$BODY_FILE"
+    --body-file "$EFFECTIVE_BODY_FILE"
 fi

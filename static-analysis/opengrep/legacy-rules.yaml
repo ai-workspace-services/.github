@@ -1,0 +1,253 @@
+# Shared Opengrep Legacy & Supply-Chain Rule Pack (LGPL-2.1 compatible)
+# Maintained in shipyard-kit/.github/static-analysis/opengrep/
+#
+# Uses Semgrep/Opengrep generic regex rules so the pack runs identically across
+# Go, TypeScript, Python, YAML, Shell, and Markdown without language-specific
+# AST dependencies.
+rules:
+  - id: legacy-org-x-evor
+    languages:
+      - generic
+    severity: ERROR
+    message: >-
+      Legacy GitHub/registry organization reference `x-evor` detected.
+      Migrate application repositories and GHCR images to `shipyard-kit`
+      (or `cloud-neutral-infra` for shared infrastructure).
+    metadata:
+      category: maintainability
+      confidence: HIGH
+      license: Apache-2.0
+      opengrep_engine_license: LGPL-2.1
+      layer: "layer2-pr-diff-and-layer3-weekly-audit"
+      remediation: "Replace `x-evor/` with `shipyard-kit/` or `cloud-neutral-infra/`."
+    paths:
+      exclude:
+        - "docs/archive/**"
+        - "CHANGELOG*"
+        - "*.lock"
+        - "package-lock.json"
+        - "pnpm-lock.yaml"
+        - "yarn.lock"
+        - "go.sum"
+        - "Cargo.lock"
+        - "poetry.lock"
+        - "uv.lock"
+        - "static-analysis/opengrep/**"
+    pattern-regex: '(?i)(?<![A-Za-z0-9_-])x-evor(?![A-Za-z0-9_-])'
+
+  - id: legacy-org-haitaopanhq
+    languages:
+      - generic
+    severity: ERROR
+    message: >-
+      Legacy personal GitHub organization reference `haitaopanhq` detected.
+      Migrate to the canonical organization (`shipyard-kit` or
+      `cloud-neutral-infra`).
+    metadata:
+      category: maintainability
+      confidence: HIGH
+      license: Apache-2.0
+      opengrep_engine_license: LGPL-2.1
+      layer: "layer2-pr-diff-and-layer3-weekly-audit"
+      remediation: "Replace `haitaopanhq/` with `shipyard-kit/` or `cloud-neutral-infra/`."
+    paths:
+      exclude:
+        - "docs/archive/**"
+        - "CHANGELOG*"
+        - "*.lock"
+        - "package-lock.json"
+        - "pnpm-lock.yaml"
+        - "yarn.lock"
+        - "go.sum"
+        - "Cargo.lock"
+        - "poetry.lock"
+        - "uv.lock"
+        - "static-analysis/opengrep/**"
+    pattern-regex: '(?i)(?<![A-Za-z0-9_-])haitaopanhq(?![A-Za-z0-9_-])'
+
+  - id: legacy-org-cloud-neutral-toolkit
+    languages:
+      - generic
+    severity: WARNING
+    message: >-
+      Legacy organization reference `cloud-neutral-toolkit` detected.
+      Migrate active repositories, Giscus/repo links, and container images to
+      `shipyard-kit` or `cloud-neutral-infra`.
+    metadata:
+      category: maintainability
+      confidence: HIGH
+      license: Apache-2.0
+      opengrep_engine_license: LGPL-2.1
+      layer: "layer2-pr-diff-and-layer3-weekly-audit"
+      remediation: "Replace `cloud-neutral-toolkit/` with `shipyard-kit/` or `cloud-neutral-infra/`."
+    paths:
+      exclude:
+        - "docs/archive/**"
+        - "CHANGELOG*"
+        - "*.lock"
+        - "package-lock.json"
+        - "pnpm-lock.yaml"
+        - "yarn.lock"
+        - "go.sum"
+        - "Cargo.lock"
+        - "poetry.lock"
+        - "uv.lock"
+        - "static-analysis/opengrep/**"
+    pattern-regex: '(?i)(?<![A-Za-z0-9_-])cloud-neutral-toolkit(?![A-Za-z0-9_-])'
+
+  - id: legacy-org-ai-workspace-services
+    languages:
+      - generic
+    severity: ERROR
+    message: >-
+      Legacy organization reference `ai-workspace-services` detected.
+      Migrate repository checkouts, image paths, and metadata to
+      `shipyard-kit`.
+    metadata:
+      category: maintainability
+      confidence: HIGH
+      license: Apache-2.0
+      opengrep_engine_license: LGPL-2.1
+      layer: "layer2-pr-diff-and-layer3-weekly-audit"
+      remediation: "Replace `ai-workspace-services/` with `shipyard-kit/`."
+    paths:
+      exclude:
+        - "docs/archive/**"
+        - "CHANGELOG*"
+        - "*.lock"
+        - "package-lock.json"
+        - "pnpm-lock.yaml"
+        - "yarn.lock"
+        - "go.sum"
+        - "Cargo.lock"
+        - "poetry.lock"
+        - "uv.lock"
+        - "static-analysis/opengrep/**"
+    pattern-regex: '(?i)(?<![A-Za-z0-9_-])ai-workspace-services(?![A-Za-z0-9_-])'
+
+  - id: legacy-gcp-project-xzerolab
+    languages:
+      - generic
+    severity: ERROR
+    message: >-
+      Legacy GCP project identifier `xzerolab` detected.
+      Replace with the active environment project declared in GitOps/Vault
+      rather than hardcoding legacy project IDs.
+    metadata:
+      category: security
+      confidence: HIGH
+      license: Apache-2.0
+      opengrep_engine_license: LGPL-2.1
+      layer: "layer2-pr-diff-and-layer3-weekly-audit"
+      remediation: "Remove hardcoded `xzerolab` project IDs and source the target GCP project from GitOps/Vault."
+    paths:
+      exclude:
+        - "docs/archive/**"
+        - "CHANGELOG*"
+        - "*.lock"
+        - "package-lock.json"
+        - "pnpm-lock.yaml"
+        - "yarn.lock"
+        - "go.sum"
+        - "Cargo.lock"
+        - "poetry.lock"
+        - "uv.lock"
+        - "static-analysis/opengrep/**"
+    pattern-regex: '(?i)(?<![A-Za-z0-9_-])xzerolab(?:-[a-z0-9]+)*(?![A-Za-z0-9_-])'
+
+  - id: legacy-action-returntocorp-semgrep
+    languages:
+      - generic
+    severity: ERROR
+    message: >-
+      Legacy `returntocorp/semgrep` action/image reference detected.
+      Migrate CI static analysis to Opengrep (LGPL-2.1) with pinned release
+      checksum verification.
+    metadata:
+      category: security
+      confidence: HIGH
+      license: Apache-2.0
+      opengrep_engine_license: LGPL-2.1
+      layer: "layer2-pr-diff-and-layer3-weekly-audit"
+      remediation: "Replace `returntocorp/semgrep` / `returntocorp/semgrep-action` with Opengrep (`opengrep/opengrep`)."
+    paths:
+      exclude:
+        - "docs/archive/**"
+        - "CHANGELOG*"
+        - "*.lock"
+        - "package-lock.json"
+        - "pnpm-lock.yaml"
+        - "yarn.lock"
+        - "go.sum"
+        - "Cargo.lock"
+        - "poetry.lock"
+        - "uv.lock"
+        - "static-analysis/opengrep/**"
+    pattern-regex: '(?i)(?<![A-Za-z0-9_-])returntocorp/semgrep(?:-action)?(?![A-Za-z0-9_-])'
+
+  - id: retired-gateway-apisix
+    languages:
+      - generic
+    severity: WARNING
+    message: >-
+      APISIX runtime/deployment reference detected. APISIX is retired for
+      platform edge routing and superseded by `fluxgate` (with Caddy/Xray
+      Unix sockets on regional edge nodes). Avoid introducing new APISIX
+      playbooks, charts, images, services, or runtime env dependencies.
+    metadata:
+      category: architecture
+      confidence: MEDIUM
+      license: Apache-2.0
+      opengrep_engine_license: LGPL-2.1
+      layer: "layer2-pr-diff-and-layer3-weekly-audit"
+      remediation: "Migrate edge gateway routing to `fluxgate` or document approved legacy compatibility coupling."
+    paths:
+      exclude:
+        - "docs/archive/**"
+        - "CHANGELOG*"
+        - "*.lock"
+        - "package-lock.json"
+        - "pnpm-lock.yaml"
+        - "yarn.lock"
+        - "go.sum"
+        - "Cargo.lock"
+        - "poetry.lock"
+        - "uv.lock"
+        - "static-analysis/opengrep/**"
+    pattern-regex: '(?i)\b(?:deploy_apisix[\w.-]*|apisix_(?:service|pg_gateway|gateway|ai_gateway_url|admin_key|home|binary|config)|xconnect-apisix[\w.-]*|ai-aggregator-apisix[\w.-]*|apache/apisix|apisix/apisix|apisix-standalone|apisix\.yaml|helm\s+(?:install|upgrade)\s+[^\n]*\bapisix\b)'
+
+  - id: gha-unverified-curl-tar-binary
+    languages:
+      - generic
+    severity: ERROR
+    message: >-
+      GitHub Actions workflow downloads and extracts a tarball using `curl` and
+      `tar` without `sha256sum -c` / `sha256sum --check` integrity verification
+      in the same step. Verify the pinned SHA-256 checksum before extracting.
+    metadata:
+      category: security
+      confidence: HIGH
+      license: Apache-2.0
+      opengrep_engine_license: LGPL-2.1
+      cwe: "CWE-353: Missing Support for Integrity Check"
+      layer: "layer2-pr-diff-and-layer3-weekly-audit"
+      remediation: "Verify the downloaded archive with `echo \"<sha256>  <file>\" | sha256sum -c -` before running `tar -x...`."
+    paths:
+      include:
+        - ".github/workflows/*.yml"
+        - ".github/workflows/*.yaml"
+      exclude:
+        - "docs/archive/**"
+        - "CHANGELOG*"
+        - "*.lock"
+        - "package-lock.json"
+        - "pnpm-lock.yaml"
+        - "yarn.lock"
+        - "go.sum"
+        - "Cargo.lock"
+        - "poetry.lock"
+        - "uv.lock"
+        - "static-analysis/opengrep/**"
+    patterns:
+      - pattern-regex: '(?m)\bcurl\b[^\n]*(?:\n(?!\s*-\s*name\s*:)[^\n]*){0,8}\btar\s+(?:-[a-zA-Z]*x[a-zA-Z]*|--extract\b)'
+      - pattern-not-regex: '(?i)\bsha256sum\s+(?:-c|--check)\b'

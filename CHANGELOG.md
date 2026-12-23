@@ -2,6 +2,34 @@
 
 All notable organization-level milestones for `shipyard-kit` are recorded in this file.
 
+## [v2026.12.23-core-r1] - 2026-12-23
+
+Converged Core API v1 build snapshot capturing all merged **P1 hardening**, **P2 durable tables / handlers / feature-flag gate**, **deterministic Go + TypeScript type generation**, **weekly read-only surface audit onboarding**, and **cross-repo `/referrals*` boundary-drift remediation**.
+
+### Added
+- **Accounts P1 Hardening + P2 Durable Implementation (`shipyard-kit/accounts#418`, `#420`)**:
+  - Upgraded `assertJSONMatchesCoreV1Schema()` to recursive OpenAPI 3.1 validation (`$ref`, `oneOf`, types/int64/RFC3339, `enum`, `const`, `pattern`, bounds, `additionalProperties: false`, nested `QuotaAllowance`), added `X-Request-Id` & `Idempotency-Replayed` header checks, `207` partial batch failure, `409 Conflict` `ErrorEnvelope`, and `ExpectedMinVersion == 0` overwrite rejection.
+  - Added migration `2026122302_core_api_v1_durable_tables.{up,down}.sql`, updated `sql/init/accounts-native.{sql,manifest.json}` (`FullBusinessVersion = 2026122302`, `BusinessTableCount = 83`), and implemented `CoreV1Store` on both `*memoryStore` and `*postgresStore`.
+  - Registered all 7 real Core API v1 HTTP handlers (`GET /v1/tenants/:tid/entitlements`, `POST /v1/tenants/:tid/entitlements:check`, `POST /v1/internal/entitlements/grants`, `POST /v1/internal/entitlements/revocations`, `POST /v1/internal/usage/events`, `POST /v1/internal/audit/events`, `GET /v1/tenants/:tid/audit-events`).
+  - Added `ACCOUNTS_ENABLE_LEGACY_BILLING_ROUTES` gate (default `true`, `WithDisableLegacyBillingRoutes`) with tests covering both enabled and disabled states; updated `docs/architecture/single-writer-boundary.md`.
+- **Billing Service P1 Hardening + P2 Durable Implementation (`shipyard-kit/billing-service#76`, `#77`)**:
+  - Embedded pinned read-only `internal/httpapi/testdata/core-v1.yaml` (eliminating duplicated test-only DTOs), added recursive OpenAPI 3.1 validator, `207` partial failure, `409 Conflict` `ErrorEnvelope`, and `ExpectedMinVersion == 0`/nil overwrite rejection tests.
+  - Added `TenantID`, `ProductID`, `DecisionVersion` to `LedgerEntry` & `QuotaState` plus `Source` & `AllowedActions` to `QuotaState`, removing hardcoded `subscription` / `connect` / `download` literals.
+  - Added migration `sql/migrations/2026122301_core_v1_tables.up.sql` and wired all 7 real Core API v1 endpoints into `Handler.Routes()` via `CoreV1Store` / `MemoryCoreV1Store`.
+- **Deterministic Go & TypeScript Type Generator (`shipyard-kit/accounts#419`)**:
+  - Added pure-Go generator `cmd/corev1gen` (`--check` zero-drift mode, zero new deps in `go.mod`).
+  - Generated types-only `pkg/corev1types/types.gen.go` (34 structs, 13 enums) and `sdk/typescript/core-v1.gen.ts` (34 interfaces, 13 unions), zero HTTP client code.
+- **Weekly Surface Audit Enabled (`shipyard-kit/.github#75`)**:
+  - Added `.github/workflows/weekly-surface-audit.yml` (strictly read-only `contents: read`, `upsert_issue: false`, Mondays `03:00 UTC`, `workflow_dispatch` enabled).
+
+### Fixed & Changed
+- **Boundary Drift Remediation (`shipyard-platform/gitops#1277`)**: Added `- /referrals*` under `spec.serverless.ssr[id=console].route_suffixes` across all 9 `topology/{prod,sit,uat}/{hybrid,selfhost,serverless}/runtime-topology.yaml` files. Confirmed `/api/auth/password/forgot*` is covered by `/api/auth/*` wildcard routed to `edge-gateway-auth-{sit,uat,prod}` (archived `frontend-router` untouched).
+- **Org Docs & Portal Updates**: `shipyard-kit/knowledge#506` migrated org refs from `cloud-neutral-infra` to `shipyard-platform`; `shipyard-kit/portal#674` added header account dropdown menu with sign out and account cancel.
+
+### Scope Note
+- Release tag `v2026.12.23-core-r1` is applied solely to `shipyard-kit/.github` as the organization-level build snapshot manifest to avoid triggering per-repo image/binary release pipelines.
+- See [docs/releases/v2026.12.23-core-r1.md](docs/releases/v2026.12.23-core-r1.md) for the exact 15-repo + `gitops` SHA matrix.
+
 ## [v2026.12.23-core-v1-p0] - 2026-12-23
 
 Milestone snapshot freezing the **Core API v1** P0 OpenAPI 3.1.0 contract, establishing the formal architecture whitepaper, rolling out the extended dynamic surface discovery & weekly audit framework, and recording exact `main` commit SHAs across all 15 `shipyard-kit` repositories.

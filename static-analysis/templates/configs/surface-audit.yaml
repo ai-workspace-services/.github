@@ -1,0 +1,204 @@
+# =============================================================================
+# Declarative Weekly Surface Inventory & Convergence Audit Configuration
+# =============================================================================
+# STRICT CONSTRAINT: Analyze-only / read-only.
+# - Consumed by `.github/workflows/reusable-surface-audit.yml` and
+#   `static-analysis/scripts/render_surface_audit.py`.
+# - NEVER mutates target repositories, migrations, or production databases.
+# =============================================================================
+
+schemaVersion: "1.1.0"
+mode: analyze-only
+readOnly: true
+
+scanner:
+  repository: shipyard-kit/portal
+  entrypoint: scripts/discover-surface-inventory.mjs
+  renderer: static-analysis/scripts/render_surface_audit.py
+  issue_upsert_script: static-analysis/scripts/upsert_weekly_issue.sh
+  default_issue_label: surface-audit
+  default_issue_mode: rolling
+
+# -----------------------------------------------------------------------------
+# 1. Core 7 Repositories (Core API v1 Convergence & SSR Boundary Matrix)
+# -----------------------------------------------------------------------------
+core_repositories:
+  - id: portal
+    repo: shipyard-kit/portal
+    default_ref: main
+    cli_flag: --portal-dir
+    required: true
+    role: "Next.js App Router SSR pages, BFF /api/* routes, protocol routes & MCP server"
+  - id: accounts
+    repo: shipyard-kit/accounts
+    default_ref: main
+    cli_flag: --accounts-dir
+    required: true
+    role: "Go/Gin Identity, Tenant, Entitlements & legacy product backend APIs"
+  - id: billing-service
+    repo: shipyard-kit/billing-service
+    default_ref: main
+    cli_flag: --billing-dir
+    required: true
+    role: "Go Billing, Usage, Entitlements single-writer target & payment callbacks"
+  - id: content-service
+    repo: shipyard-kit/content-service
+    default_ref: main
+    cli_flag: --content-dir
+    required: true
+    role: "Go Content CMS public & /api/v1 service"
+  - id: frontend-router
+    repo: shipyard-kit/frontend-router
+    default_ref: main
+    cli_flag: --frontend-router-dir
+    required: false
+    status: archived_superseded_by_fluxgate
+    role: "Legacy Cloudflare Worker edge router (superseded by cloud-neutral-infra/fluxgate)"
+  - id: observability
+    repo: cloud-neutral-infra/observability.svc.plus
+    default_ref: main
+    cli_flag: --observability-dir
+    required: false
+    role: "Grafana diagnostic plugins & observability surface"
+  - id: gitops
+    repo: cloud-neutral-infra/gitops
+    default_ref: main
+    cli_flag: --gitops-dir
+    required: true
+    role: "EdgeRoutingConfig runtime-topology.yaml & Grafana dashboards"
+
+core_audit_dimensions:
+  ssr_boundaries:
+    - console
+    - public
+    - auth
+    - workspace
+    - content
+    - none
+  backend_dispositions:
+    - converge_to_core_v1
+    - keep_product_owned
+    - legacy_cutover_retire
+    - observability_probe
+  core_v1_groups:
+    - "Identity & Tenant"
+    - "Provisioning & Entitlements"
+    - "Usage & Audit"
+    - "Catalog"
+
+# -----------------------------------------------------------------------------
+# 2. Cross-Repo Boundary Drift & Provenance Guardrails
+# -----------------------------------------------------------------------------
+drift_rules:
+  - id: portal_bff_missing_in_frontend_router
+    severity: warning
+    description: "Portal BFF /api/* route absent from edge dispatch table (migrating to fluxgate)"
+  - id: ssr_prefix_missing_in_gitops_topology
+    severity: error
+    description: "SSR boundary prefix in portal/config/cloudflare-boundaries.json missing in gitops runtime-topology.yaml"
+  - id: non_main_source_warning
+    severity: warning
+    description: "Canonical weekly baseline should scan origin/main; warn whenever nonMainSources[] is non-empty"
+  - id: missing_core_source_warning
+    severity: warning
+    description: "Surface missingSources[] explicitly; never silently hide unscanned repositories"
+
+# -----------------------------------------------------------------------------
+# 3. Extended 3 Interface Categories
+# -----------------------------------------------------------------------------
+extended_categories:
+  webhook_async_event:
+    title: "Webhook / Async Callbacks & Event Contracts"
+    kinds:
+      - webhook_callback
+      - workflow_dispatch
+    contracts:
+      - id: stripe-webhook
+        owner_repos:
+          - accounts
+          - billing-service
+        verification: "Stripe-Signature HMAC verification + idempotent event replay"
+      - id: apple-iap-notifications
+        owner_repos:
+          - accounts
+          - billing-service
+        verification: "Apple App Store Server Notifications S2S JWS signature + idempotent replay"
+      - id: github-actions-dispatch
+        owner_repos:
+          - portal
+          - content-service
+          - gitops
+        triggers:
+          - repository_dispatch
+          - workflow_dispatch
+        examples:
+          - content-updated
+
+  independent_service_api:
+    title: "Additional Independent Backend / Edge Service APIs"
+    services:
+      - id: xconnect-controller
+        repo: shipyard-kit/xconnect-controller
+        cli_flag: --xconnect-controller-dir
+        stack: Go
+        scope: "Overlay / node registration / heartbeat APIs"
+      - id: marketing-email-service
+        repo: shipyard-kit/marketing-email-service
+        cli_flag: --marketing-email-dir
+        stack: Go
+        scope: "Campaigns / unsubscribe / preferences APIs"
+      - id: task-session-orchestrator
+        repo: shipyard-kit/task-session-orchestrator
+        cli_flag: --task-orchestrator-dir
+        stack: Go
+        scope: "Task sessions / scheduler APIs"
+      - id: fluxgate
+        repo: cloud-neutral-infra/fluxgate
+        cli_flag: --fluxgate-dir
+        stack: "Rust + Pingora"
+        supersedes: frontend-router
+        scope: "Active edge routes & upstreams (supersedes archived frontend-router)"
+      - id: ai-aggregator-gateway
+        repo: shipyard-products/ai-aggregator
+        cli_flag: --ai-aggregator-dir
+        stack: "Go / Gateway"
+        scope: "LLM gateway & MCP entrypoint routes"
+
+  non_http_surface:
+    title: "Non-HTTP Interface Surfaces"
+    subcategories:
+      - id: mcp_tools
+        kind: mcp_tool
+        sources:
+          - "portal/mcp/"
+          - "ai-aggregator-gateway/mcp/"
+        scope: "MCP Server tools/list & tools/call tool schemas"
+      - id: client_protocols
+        kind: client_protocol
+        repos:
+          - id: xconnect-one
+            repo: shipyard-products/xconnect-one
+            cli_flag: --xconnect-one-dir
+          - id: xconnect-app
+            repo: shipyard-products/xconnect-app
+            cli_flag: --xconnect-app-dir
+          - id: xworkmate-app
+            repo: shipyard-products/xworkmate-app
+            cli_flag: --xworkmate-app-dir
+        scope: "Client / SDK HTTP base contracts, URL Scheme DeepLinks, A2A JSON-RPC"
+      - id: db_contracts
+        kind: db_contract
+        sources:
+          - "accounts/sql/"
+          - "billing-service/sql/"
+          - "static-analysis/templates/sql/pg-unused-objects.sql"
+        scope: "Shared read-only SQL views, RPC functions & pg_stat catalog inspection contracts"
+
+# -----------------------------------------------------------------------------
+# 4. Read-Only Database Catalog Audit Linkage
+# -----------------------------------------------------------------------------
+db_readonly_linkage:
+  sql_template: static-analysis/templates/sql/pg-unused-objects.sql
+  caller_workflow: static-analysis/templates/workflows/weekly-db-readonly.yml
+  gate_variable: "vars.ENABLE_DB_READONLY_AUDIT == 'true'"
+  safety_policy: "Strictly read-only replica role; zero DML/DDL; zero business table row reads; never auto-drop indexes"

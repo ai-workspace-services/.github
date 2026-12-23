@@ -96,6 +96,7 @@ class TemplateValidationTests(unittest.TestCase):
             "jscpd.yaml",
             "golangci.yml",
             "kube-linter.yaml",
+            "surface-audit.yaml",
         ]
         for name in expected:
             path = CONFIGS_DIR / name
@@ -138,6 +139,17 @@ class TemplateValidationTests(unittest.TestCase):
 
         kubelinter = yaml.safe_load((CONFIGS_DIR / "kube-linter.yaml").read_text(encoding="utf-8"))
         self.assertIn("compose/**", kubelinter["checks"]["ignorePaths"])
+
+        surface_cfg = yaml.safe_load((CONFIGS_DIR / "surface-audit.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(surface_cfg["mode"], "analyze-only")
+        self.assertIs(surface_cfg["readOnly"], True)
+        self.assertEqual(len(surface_cfg["core_repositories"]), 7)
+        for cat in ("webhook_async_event", "independent_service_api", "non_http_surface"):
+            self.assertIn(cat, surface_cfg["extended_categories"])
+        self.assertEqual(
+            surface_cfg["db_readonly_linkage"]["sql_template"],
+            "static-analysis/templates/sql/pg-unused-objects.sql",
+        )
 
     def test_workflow_templates_parse_and_are_readonly(self) -> None:
         expected_workflows = [
@@ -191,6 +203,25 @@ class TemplateValidationTests(unittest.TestCase):
         self.assertEqual(gitops_wf["jobs"]["audit"]["with"]["stack"], "gitops-yaml")
         self.assertTrue(gitops_wf["jobs"]["audit"]["with"]["enable_kubelinter"])
         self.assertTrue(gitops_wf["jobs"]["audit"]["with"]["enable_flux_local"])
+
+        surface_wf_path = WORKFLOWS_DIR / "weekly-surface-audit.yml"
+        self.assertTrue(surface_wf_path.is_file(), f"Missing workflow template: {surface_wf_path}")
+        surface_raw = surface_wf_path.read_text(encoding="utf-8")
+        surface_wf = yaml.safe_load(surface_raw)
+        self.assertIsInstance(surface_wf, dict)
+        surface_triggers = surface_wf.get("on", surface_wf.get(True))
+        self.assertIn("schedule", surface_triggers)
+        self.assertIn("workflow_dispatch", surface_triggers)
+        self.assertEqual(surface_wf.get("permissions"), {"contents": "read"})
+        self.assertIsNone(FORBIDDEN_FIX_FLAGS.search(surface_raw))
+        self.assertIsNone(FAKE_HEX_SHA40.search(surface_raw))
+        self.assertIsNone(FAKE_HEX_SHA256.search(surface_raw))
+        self.assertEqual(
+            surface_wf["jobs"]["audit"]["uses"],
+            "shipyard-kit/.github/.github/workflows/reusable-surface-audit.yml@main",
+        )
+        self.assertFalse(surface_wf["jobs"]["audit"]["with"]["upsert_issue"])
+        self.assertEqual(surface_wf["jobs"]["audit"]["with"]["issue_label"], "surface-audit")
 
     def test_sqlfluff_ini_valid(self) -> None:
         path = CONFIGS_DIR / "sqlfluff.ini"

@@ -1,0 +1,59 @@
+# Weekly analyze-only Surface Inventory & Convergence Audit caller template.
+# Copy to `.github/workflows/weekly-surface-audit.yml` in the orchestrating repository
+# (e.g. `shipyard-kit/.github` or `shipyard-kit/portal`).
+#
+# Before enabling:
+# 1. Non-core analyze-only weekly audit callers track `@main` of `shipyard-kit/.github`.
+# 2. If any scanned sibling repository is private, configure a least-privilege read-only
+#    token (`contents: read` only) as `secrets.SURFACE_AUDIT_READ_TOKEN` and pass it below.
+# 3. Leave `upsert_issue: false` for strictly read-only runs; only enable `upsert_issue: true`
+#    after granting `issues: write` under `permissions:` and creating label `surface-audit`.
+# 4. NEVER pass write/mutation flags or push commits from this workflow.
+
+name: Weekly Surface Inventory Audit
+
+on:
+  schedule:
+    # Mondays 03:00 UTC (staggered after per-repo static-analysis runs)
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      report_week:
+        description: "Optional ISO week override (YYYY-Www)"
+        required: false
+        type: string
+        default: ""
+      include_extended_repos:
+        description: "Scan optional extended backend/edge/client repositories"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  # Uncomment ONLY if you set `upsert_issue: true` below:
+  # issues: write
+
+concurrency:
+  group: weekly-surface-audit-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    # Non-core analyze-only weekly audit workflow tracks @main of shipyard-kit/.github.
+    uses: shipyard-kit/.github/.github/workflows/reusable-surface-audit.yml@main
+    with:
+      repo_label: ${{ github.repository }}
+      tooling_ref: main
+      portal_ref: main
+      target_ref: main
+      node_version: "22"
+      include_extended_repos: ${{ inputs.include_extended_repos != false }}
+      fail_on_missing_sources: false
+      upsert_issue: false
+      issue_label: surface-audit
+      issue_mode: rolling
+      report_week: ${{ inputs.report_week || '' }}
+    # Uncomment if sibling repositories across orgs require a read-only token:
+    # secrets:
+    #   cross_repo_read_token: ${{ secrets.SURFACE_AUDIT_READ_TOKEN }}

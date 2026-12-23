@@ -90,11 +90,13 @@ Snapshot captured on `2026-12-22` from isolated audit clones (before merging loc
 | `configs/kube-linter.yaml` | `.kube-linter.yaml` | GitOps YAML-only (`cloud-neutral-infra/gitops`) |
 | `configs/sqlfluff.ini` | `.sqlfluff` | PostgreSQL SQL debt report (`shipyard-kit/accounts`) |
 | `configs/squawk.toml` | `.squawk.toml` | Incremental `*.up.sql` migrations (`shipyard-kit/accounts`) |
+| `configs/surface-audit.yaml` | Referenced by `reusable-surface-audit.yml` | Weekly cross-repo Surface Inventory Audit (7 core repos + 3 extended interface categories) |
 | `sql/pg-unused-objects.sql` | Executed by reusable engine (read-only) | PostgreSQL catalog health (`shipyard-kit/postgresql`) |
 | `workflows/weekly-ts-nextjs.yml` | `.github/workflows/weekly-static-audit.yml` | TS / Next.js / TS Worker |
 | `workflows/weekly-go-service.yml` | `.github/workflows/weekly-static-audit.yml` | Go services |
 | `workflows/weekly-gitops-yaml.yml` | `.github/workflows/weekly-static-audit.yml` | GitOps YAML-only |
 | `workflows/weekly-db-readonly.yml` | `.github/workflows/weekly-db-readonly-audit.yml` | DB read-only (gated by `vars.ENABLE_DB_READONLY_AUDIT == 'true'`) |
+| `workflows/weekly-surface-audit.yml` | `.github/workflows/weekly-surface-audit.yml` | Cross-repo API/SSR/Frontend & extended-interface weekly audit (label `surface-audit`) |
 
 ---
 

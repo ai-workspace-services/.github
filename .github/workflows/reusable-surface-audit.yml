@@ -1,0 +1,551 @@
+name: Reusable Read-Only Weekly Surface Inventory Audit
+
+# STRICT CONSTRAINT: Analyze-only / read-only.
+# - NEVER runs mutating, auto-format, or write-back flags.
+# - NEVER modifies, commits, or pushes to any scanned repository.
+# - All checked-out repositories use persist-credentials: false and fetch-depth: 1.
+
+on:
+  workflow_call:
+    inputs:
+      repo_label:
+        description: "Optional <org>/<repo> display & rolling-issue target (defaults to github.repository)"
+        required: false
+        type: string
+        default: ""
+      tooling_ref:
+        description: "Git ref of shipyard-kit/.github providing render_surface_audit.py and surface-audit.yaml"
+        required: false
+        type: string
+        default: "main"
+      portal_ref:
+        description: "Git ref of shipyard-kit/portal providing scripts/discover-surface-inventory.mjs"
+        required: false
+        type: string
+        default: "main"
+      target_ref:
+        description: "Default git ref checked out for target repositories"
+        required: false
+        type: string
+        default: "main"
+      node_version:
+        description: "Node.js runtime version for discover-surface-inventory.mjs"
+        required: false
+        type: string
+        default: "22"
+      report_week:
+        description: "Optional ISO week override (e.g. 2026-W52)"
+        required: false
+        type: string
+        default: ""
+      include_extended_repos:
+        description: "Also check out optional extended backend/edge/client repositories (continue-on-error)"
+        required: false
+        type: boolean
+        default: true
+      fail_on_missing_sources:
+        description: "Pass --fail-on-missing-sources to scanner (strict mode; default false)"
+        required: false
+        type: boolean
+        default: false
+      upsert_issue:
+        description: "Create/update weekly audit Issue (caller must grant issues: write when true)"
+        required: false
+        type: boolean
+        default: false
+      issue_label:
+        description: "GitHub Issue label used for idempotent weekly upsert"
+        required: false
+        type: string
+        default: "surface-audit"
+      issue_title_prefix:
+        description: "Issue title prefix passed to upsert_weekly_issue.sh"
+        required: false
+        type: string
+        default: "周度全量接口表面盘点与收敛审计"
+      issue_mode:
+        description: "Issue lifecycle mode: rolling | weekly (default: rolling)"
+        required: false
+        type: string
+        default: "rolling"
+      portal_repo:
+        description: "Portal repository (<org>/<repo>)"
+        required: false
+        type: string
+        default: "shipyard-kit/portal"
+      accounts_repo:
+        description: "Accounts repository (<org>/<repo>)"
+        required: false
+        type: string
+        default: "shipyard-kit/accounts"
+      billing_repo:
+        description: "Billing service repository (<org>/<repo>)"
+        required: false
+        type: string
+        default: "shipyard-kit/billing-service"
+      content_repo:
+        description: "Content service repository (<org>/<repo>)"
+        required: false
+        type: string
+        default: "shipyard-kit/content-service"
+      frontend_router_repo:
+        description: "Legacy frontend-router repository (<org>/<repo>, archived)"
+        required: false
+        type: string
+        default: "shipyard-kit/frontend-router"
+      observability_repo:
+        description: "Observability repository (<org>/<repo>)"
+        required: false
+        type: string
+        default: "cloud-neutral-infra/observability.svc.plus"
+      gitops_repo:
+        description: "GitOps repository (<org>/<repo>)"
+        required: false
+        type: string
+        default: "cloud-neutral-infra/gitops"
+      xconnect_controller_repo:
+        description: "Extended service: xconnect-controller (<org>/<repo>)"
+        required: false
+        type: string
+        default: "shipyard-kit/xconnect-controller"
+      marketing_email_repo:
+        description: "Extended service: marketing-email-service (<org>/<repo>)"
+        required: false
+        type: string
+        default: "shipyard-kit/marketing-email-service"
+      task_orchestrator_repo:
+        description: "Extended service: task-session-orchestrator (<org>/<repo>)"
+        required: false
+        type: string
+        default: "shipyard-kit/task-session-orchestrator"
+      fluxgate_repo:
+        description: "Extended edge service: fluxgate (<org>/<repo>, supersedes frontend-router)"
+        required: false
+        type: string
+        default: "cloud-neutral-infra/fluxgate"
+      ai_aggregator_repo:
+        description: "Extended service: ai-aggregator-gateway (<org>/<repo>)"
+        required: false
+        type: string
+        default: "shipyard-products/ai-aggregator"
+      xconnect_one_repo:
+        description: "Extended client: xconnect-one (<org>/<repo>)"
+        required: false
+        type: string
+        default: "shipyard-products/xconnect-one"
+      xconnect_app_repo:
+        description: "Extended client: xconnect-app (<org>/<repo>)"
+        required: false
+        type: string
+        default: "shipyard-products/xconnect-app"
+      xworkmate_app_repo:
+        description: "Extended client: xworkmate-app (<org>/<repo>)"
+        required: false
+        type: string
+        default: "shipyard-products/xworkmate-app"
+    secrets:
+      cross_repo_read_token:
+        description: >-
+          Optional read-only GitHub token (contents: read only) to check out private
+          sibling repositories across shipyard-kit / cloud-neutral-infra / shipyard-products.
+          Falls back to github.token for public repositories.
+        required: false
+    outputs:
+      week:
+        description: "ISO week identifier used for the surface audit report"
+        value: ${{ jobs.audit.outputs.week }}
+      report_artifact_name:
+        description: "Uploaded artifact name containing surface-inventory.json, report.md, and baseline.json"
+        value: ${{ jobs.audit.outputs.report_artifact_name }}
+
+# No workflow-level permissions block: jobs.audit is pinned to contents: read,
+# while jobs.upsert-issue inherits caller permissions (issues: write when enabled).
+
+concurrency:
+  group: surface-audit-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Surface Inventory Audit (read-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    outputs:
+      week: ${{ steps.meta.outputs.week }}
+      report_artifact_name: ${{ steps.meta.outputs.artifact_name }}
+    steps:
+      - name: Check out shared surface-audit tooling & config (read-only)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned in repo)
+        with:
+          repository: shipyard-kit/.github
+          ref: ${{ inputs.tooling_ref }}
+          path: .audit-tooling
+          fetch-depth: 1
+          sparse-checkout: |
+            static-analysis/scripts
+            static-analysis/templates/configs/surface-audit.yaml
+            static-analysis/templates/sql
+          persist-credentials: false
+
+      - name: Check out portal scanner & core repo (read-only)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned in repo)
+        with:
+          repository: ${{ inputs.portal_repo }}
+          ref: ${{ inputs.portal_ref }}
+          token: ${{ secrets.cross_repo_read_token || github.token }}
+          path: .surface-repos/portal
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Check out accounts (core, read-only)
+        continue-on-error: true
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned in repo)
+        with:
+          repository: ${{ inputs.accounts_repo }}
+          ref: ${{ inputs.target_ref }}
+          token: ${{ secrets.cross_repo_read_token || github.token }}
+          path: .surface-repos/accounts
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Check out billing-service (core, read-only)
+        continue-on-error: true
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned in repo)
+        with:
+          repository: ${{ inputs.billing_repo }}
+          ref: ${{ inputs.target_ref }}
+          token: ${{ secrets.cross_repo_read_token || github.token }}
+          path: .surface-repos/billing-service
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Check out content-service (core, read-only)
+        continue-on-error: true
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned in repo)
+        with:
+          repository: ${{ inputs.content_repo }}
+          ref: ${{ inputs.target_ref }}
+          token: ${{ secrets.cross_repo_read_token || github.token }}
+          path: .surface-repos/content-service
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Check out frontend-router (archived core reference, read-only)
+        continue-on-error: true
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned in repo)
+        with:
+          repository: ${{ inputs.frontend_router_repo }}
+          ref: ${{ inputs.target_ref }}
+          token: ${{ secrets.cross_repo_read_token || github.token }}
+          path: .surface-repos/frontend-router
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Check out observability (core, read-only)
+        continue-on-error: true
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned in repo)
+        with:
+          repository: ${{ inputs.observability_repo }}
+          ref: ${{ inputs.target_ref }}
+          token: ${{ secrets.cross_repo_read_token || github.token }}
+          path: .surface-repos/observability
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Check out gitops (core, read-only)
+        continue-on-error: true
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned in repo)
+        with:
+          repository: ${{ inputs.gitops_repo }}
+          ref: ${{ inputs.target_ref }}
+          token: ${{ secrets.cross_repo_read_token || github.token }}
+          path: .surface-repos/gitops
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Check out xconnect-controller (extended, read-only)
+        if: ${{ inputs.include_extended_repos }}
+        continue-on-error: true
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned in repo)
+        with:
+          repository: ${{ inputs.xconnect_controller_repo }}
+          ref: ${{ inputs.target_ref }}
+          token: ${{ secrets.cross_repo_read_token || github.token }}
+          path: .surface-repos/xconnect-controller
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Check out marketing-email-service (extended, read-only)
+        if: ${{ inputs.include_extended_repos }}
+        continue-on-error: true
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned in repo)
+        with:
+          repository: ${{ inputs.marketing_email_repo }}
+          ref: ${{ inputs.target_ref }}
+          token: ${{ secrets.cross_repo_read_token || github.token }}
+          path: .surface-repos/marketing-email-service
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Check out task-session-orchestrator (extended, read-only)
+        if: ${{ inputs.include_extended_repos }}
+        continue-on-error: true
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned in repo)
+        with:
+          repository: ${{ inputs.task_orchestrator_repo }}
+          ref: ${{ inputs.target_ref }}
+          token: ${{ secrets.cross_repo_read_token || github.token }}
+          path: .surface-repos/task-session-orchestrator
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Check out fluxgate (extended edge router, read-only)
+        if: ${{ inputs.include_extended_repos }}
+        continue-on-error: true
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned in repo)
+        with:
+          repository: ${{ inputs.fluxgate_repo }}
+          ref: ${{ inputs.target_ref }}
+          token: ${{ secrets.cross_repo_read_token || github.token }}
+          path: .surface-repos/fluxgate
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Check out ai-aggregator-gateway (extended, read-only)
+        if: ${{ inputs.include_extended_repos }}
+        continue-on-error: true
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned in repo)
+        with:
+          repository: ${{ inputs.ai_aggregator_repo }}
+          ref: ${{ inputs.target_ref }}
+          token: ${{ secrets.cross_repo_read_token || github.token }}
+          path: .surface-repos/ai-aggregator-gateway
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Check out xconnect-one (extended client, read-only)
+        if: ${{ inputs.include_extended_repos }}
+        continue-on-error: true
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned in repo)
+        with:
+          repository: ${{ inputs.xconnect_one_repo }}
+          ref: ${{ inputs.target_ref }}
+          token: ${{ secrets.cross_repo_read_token || github.token }}
+          path: .surface-repos/xconnect-one
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Check out xconnect-app (extended client, read-only)
+        if: ${{ inputs.include_extended_repos }}
+        continue-on-error: true
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned in repo)
+        with:
+          repository: ${{ inputs.xconnect_app_repo }}
+          ref: ${{ inputs.target_ref }}
+          token: ${{ secrets.cross_repo_read_token || github.token }}
+          path: .surface-repos/xconnect-app
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Check out xworkmate-app (extended client, read-only)
+        if: ${{ inputs.include_extended_repos }}
+        continue-on-error: true
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned in repo)
+        with:
+          repository: ${{ inputs.xworkmate_app_repo }}
+          ref: ${{ inputs.target_ref }}
+          token: ${{ secrets.cross_repo_read_token || github.token }}
+          path: .surface-repos/xworkmate-app
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5 (verified)
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ inputs.node_version }}
+
+      - name: Initialize surface audit metadata
+        id: meta
+        env:
+          INPUT_REPO_LABEL: ${{ inputs.repo_label }}
+          INPUT_REPORT_WEEK: ${{ inputs.report_week }}
+        run: |
+          set -euo pipefail
+          mkdir -p .audit-out .audit-baseline
+          REPO_LABEL="${INPUT_REPO_LABEL:-${GITHUB_REPOSITORY}}"
+          if [[ -n "$INPUT_REPORT_WEEK" ]]; then
+            WEEK="$INPUT_REPORT_WEEK"
+          else
+            WEEK="$(python3 -c 'import datetime; y,w,_=datetime.date.today().isocalendar(); print(f"{y}-W{w:02d}")')"
+          fi
+          SAFE_REPO="${REPO_LABEL//\//-}"
+          ARTIFACT_NAME="surface-audit-${SAFE_REPO}-${WEEK}"
+          echo "repo_label=${REPO_LABEL}" >> "$GITHUB_OUTPUT"
+          echo "week=${WEEK}" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=${ARTIFACT_NAME}" >> "$GITHUB_OUTPUT"
+          echo "run_url=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch previous baseline from rolling surface-audit Issue (read-only)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO_LABEL: ${{ steps.meta.outputs.repo_label }}
+          ISSUE_LABEL: ${{ inputs.issue_label }}
+        run: |
+          set -euo pipefail
+          MARKER="[${REPO_LABEL}] [rolling-audit]"
+          ISSUES_JSON="$(gh issue list --repo "$REPO_LABEL" --label "$ISSUE_LABEL" --state open --limit 50 --json number,title,body 2>/dev/null || echo '[]')"
+          ISSUES_JSON="$ISSUES_JSON" MARKER="$MARKER" python3 - <<'PYEOF'
+          import json, os, pathlib, re
+          marker = os.environ["MARKER"]
+          issues = json.loads(os.environ.get("ISSUES_JSON") or "[]")
+          for item in issues:
+              if marker in str(item.get("title") or ""):
+                  body = str(item.get("body") or "")
+                  m = re.search(r"<!--\s*static-audit-baseline:(\{.*?\})\s*-->", body, re.DOTALL)
+                  if m:
+                      data = json.loads(m.group(1))
+                      pathlib.Path(".audit-baseline/prev-baseline.json").write_text(
+                          json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+                          encoding="utf-8",
+                      )
+                      print(f"Loaded previous surface-audit baseline from Issue #{item.get('number')}")
+                  break
+          PYEOF
+
+      - name: Run discover-surface-inventory.mjs (read-only)
+        env:
+          FAIL_ON_MISSING: ${{ inputs.fail_on_missing_sources }}
+        run: |
+          set -euo pipefail
+          SCANNER=".surface-repos/portal/scripts/discover-surface-inventory.mjs"
+          if [[ ! -f "$SCANNER" ]]; then
+            echo "ERROR: scanner not found at ${SCANNER}" >&2
+            exit 1
+          fi
+
+          HELP_TEXT="$(node "$SCANNER" --help 2>&1 || true)"
+
+          ARGS=(
+            --portal-dir .surface-repos/portal
+            --format json
+            --out .audit-out/surface-inventory.json
+          )
+
+          add_dir_if_present() {
+            local flag="$1"
+            local dir="$2"
+            if [[ -d "$dir" ]] && grep -Fq -- "$flag" <<<"$HELP_TEXT"; then
+              ARGS+=("$flag" "$dir")
+            fi
+          }
+
+          # Core repositories
+          add_dir_if_present "--accounts-dir" ".surface-repos/accounts"
+          add_dir_if_present "--billing-dir" ".surface-repos/billing-service"
+          add_dir_if_present "--content-dir" ".surface-repos/content-service"
+          add_dir_if_present "--frontend-router-dir" ".surface-repos/frontend-router"
+          add_dir_if_present "--observability-dir" ".surface-repos/observability"
+          add_dir_if_present "--gitops-dir" ".surface-repos/gitops"
+
+          # Extended services, clients, and shared DB contract tooling (auto-detected via --help)
+          add_dir_if_present "--xconnect-controller-dir" ".surface-repos/xconnect-controller"
+          add_dir_if_present "--marketing-email-dir" ".surface-repos/marketing-email-service"
+          add_dir_if_present "--task-orchestrator-dir" ".surface-repos/task-session-orchestrator"
+          add_dir_if_present "--fluxgate-dir" ".surface-repos/fluxgate"
+          add_dir_if_present "--ai-aggregator-dir" ".surface-repos/ai-aggregator-gateway"
+          add_dir_if_present "--xconnect-one-dir" ".surface-repos/xconnect-one"
+          add_dir_if_present "--xconnect-app-dir" ".surface-repos/xconnect-app"
+          add_dir_if_present "--xworkmate-app-dir" ".surface-repos/xworkmate-app"
+          add_dir_if_present "--dot-github-dir" ".audit-tooling"
+
+          if [[ "$FAIL_ON_MISSING" == "true" ]]; then
+            ARGS+=(--fail-on-missing-sources)
+          fi
+
+          node "$SCANNER" "${ARGS[@]}"
+
+      - name: Render Surface Inventory Audit Markdown report & baseline
+        env:
+          REPO_LABEL: ${{ steps.meta.outputs.repo_label }}
+          WEEK: ${{ steps.meta.outputs.week }}
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+        run: |
+          set -euo pipefail
+          ARGS=(
+            --inventory-json .audit-out/surface-inventory.json
+            --config .audit-tooling/static-analysis/templates/configs/surface-audit.yaml
+            --repo "$REPO_LABEL"
+            --week "$WEEK"
+            --run-url "$RUN_URL"
+            --output .audit-out/surface-audit-report.md
+            --output-baseline-json .audit-out/surface-audit-baseline.json
+          )
+          if [[ -f .audit-baseline/prev-baseline.json ]]; then
+            ARGS+=(--prev-baseline-json .audit-baseline/prev-baseline.json)
+          fi
+          python3 .audit-tooling/static-analysis/scripts/render_surface_audit.py "${ARGS[@]}"
+          cat .audit-out/surface-audit-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload surface audit report & baseline artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ steps.meta.outputs.artifact_name }}
+          path: |
+            .audit-out/surface-inventory.json
+            .audit-out/surface-audit-report.md
+            .audit-out/surface-audit-baseline.json
+          retention-days: 90
+          if-no-files-found: error
+
+  upsert-issue:
+    name: Upsert weekly surface-audit Issue (opt-in)
+    needs: audit
+    if: ${{ inputs.upsert_issue == true && needs.audit.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Inherit caller permissions (default contents: read). Callers that set
+    # `upsert_issue: true` grant `issues: write` in the caller workflow so
+    # read-only callers never fail workflow parse with startup_failure.
+    steps:
+      - name: Check out issue upsert helper
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned in repo)
+        with:
+          repository: shipyard-kit/.github
+          ref: ${{ inputs.tooling_ref }}
+          path: .audit-tooling
+          fetch-depth: 1
+          sparse-checkout: static-analysis/scripts
+          persist-credentials: false
+
+      - name: Download surface audit artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ needs.audit.outputs.report_artifact_name }}
+          path: .audit-out
+
+      - name: Upsert weekly surface-audit Issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO_LABEL: ${{ inputs.repo_label || github.repository }}
+          WEEK: ${{ needs.audit.outputs.week }}
+          ISSUE_LABEL: ${{ inputs.issue_label }}
+          TITLE_PREFIX: ${{ inputs.issue_title_prefix }}
+          ISSUE_MODE: ${{ inputs.issue_mode }}
+        run: |
+          set -euo pipefail
+          bash .audit-tooling/static-analysis/scripts/upsert_weekly_issue.sh \
+            --repo "$REPO_LABEL" \
+            --week "$WEEK" \
+            --label "$ISSUE_LABEL" \
+            --title-prefix "$TITLE_PREFIX" \
+            --mode "$ISSUE_MODE" \
+            --baseline-json .audit-out/surface-audit-baseline.json \
+            --body-file .audit-out/surface-audit-report.md

@@ -391,7 +391,24 @@ class TestRenderWeeklyReport(unittest.TestCase):
             self.assertEqual(dry.returncode, 0, msg=dry.stderr)
             self.assertIn("[dry-run]", dry.stdout)
             self.assertIn("tech-debt-audit", dry.stdout)
-            self.assertIn("[shipyard-kit/portal] 2026-W52", dry.stdout)
+            self.assertIn("[shipyard-kit/portal] [rolling-audit]", dry.stdout)
+
+            dry_weekly = subprocess.run(
+                [
+                    "bash",
+                    str(UPSERT_SCRIPT),
+                    "--repo", "shipyard-kit/portal",
+                    "--week", "2026-W52",
+                    "--mode", "weekly",
+                    "--body-file", str(body),
+                    "--dry-run",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(dry_weekly.returncode, 0, msg=dry_weekly.stderr)
+            self.assertIn("[shipyard-kit/portal] 2026-W52", dry_weekly.stdout)
 
     def test_workflow_yaml_syntax_and_guardrails(self) -> None:
         import yaml  # PyYAML is present in /usr/bin/python3 on macOS CI host
@@ -430,7 +447,7 @@ class TestRenderWeeklyReport(unittest.TestCase):
         self.assertIs(inputs["upsert_issue"]["default"], False)
         self.assertEqual(inputs["issue_label"]["default"], "tech-debt-audit")
         self.assertIn("db_readonly_dsn", wc["secrets"])
-        self.assertEqual(doc["permissions"], {"contents": "read"})
+        self.assertIsNone(doc.get("permissions"))
         self.assertEqual(doc["jobs"]["audit"]["permissions"], {"contents": "read"})
 
         raw = WORKFLOW_FILE.read_text(encoding="utf-8")

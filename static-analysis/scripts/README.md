@@ -36,6 +36,26 @@ Key behaviors:
 - Redacts accidental DSNs/credentials from report text and enforces DB thresholds (`idx_scan = 0`, non-PK/unique, `>= 16MB`, `stats_reset >= 30d`).
 - Writes `--output-baseline-json` atomically so future weeks can diff trends and added/removed finding counts.
 
+## `render_surface_audit.py`
+
+Pure standard-library Python 3.9+ CLI backing `.github/workflows/reusable-surface-audit.yml`. Consumes `surface-inventory.json` from `shipyard-kit/portal`'s `scripts/discover-surface-inventory.mjs` (both schema `1.0.0` and extended `1.1.0+` schemas).
+
+```bash
+/usr/bin/python3 static-analysis/scripts/render_surface_audit.py \
+  --inventory-json .audit-out/surface-inventory.json \
+  --config static-analysis/templates/configs/surface-audit.yaml \
+  --prev-baseline-json .audit-baseline/prev-baseline.json \
+  --week 2026-W52 \
+  --run-url "https://github.com/shipyard-kit/.github/actions/runs/123456" \
+  --output .audit-out/surface-audit-report.md \
+  --output-baseline-json .audit-out/surface-audit-baseline.json
+```
+
+Key behaviors:
+- Emits all 5 core summary tables (`kind x repo`, SSR boundary matrix for `frontend_page`/`bff_api`, backend `repo x disposition`, `converge_to_core_v1` across the 4 Core API v1 contract groups, and global `surfaceLayer`/`authMode`/`disposition` + `boundaryDrifts[]`).
+- Tracks all 3 extended interface categories (`webhook_async_event`, `independent_service_api` including `fluxgate` superseding archived `frontend-router`, and `non_http_surface` covering MCP tools, Client/DeepLink/A2A protocols, and DB contracts linked to `pg-unused-objects.sql`).
+- Computes Week-over-Week metric deltas plus added/removed boundary drifts & legacy cutover endpoints, surfaces `missingSources` / `missingExtendedSources` / `nonMainSources` warnings, and writes atomic baseline JSON compatible with `upsert_weekly_issue.sh --label surface-audit`.
+
 ## `upsert_weekly_issue.sh`
 
 POSIX/bash helper using `gh` CLI to idempotently create or update the weekly audit issue by label (default `tech-debt-audit`) and title marker `[org/repo] YYYY-Www`.

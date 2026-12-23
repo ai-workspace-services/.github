@@ -1,0 +1,49 @@
+# Weekly analyze-only Surface Inventory & Convergence Audit workflow.
+# Analyze-only: never modifies source files, migrations, or branches.
+
+name: Weekly Surface Inventory Audit
+
+on:
+  schedule:
+    # Mondays 03:00 UTC (staggered before weekly-static-audit.yml at 04:30 UTC)
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      report_week:
+        description: "Optional ISO week override (YYYY-Www)"
+        required: false
+        type: string
+        default: ""
+      include_extended_repos:
+        description: "Scan optional extended backend/edge/client repositories"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  # Uncomment ONLY if you set `upsert_issue: true` below:
+  # issues: write
+
+concurrency:
+  group: weekly-surface-audit-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    uses: ./.github/workflows/reusable-surface-audit.yml
+    with:
+      repo_label: ${{ github.repository }}
+      tooling_ref: main
+      portal_ref: main
+      target_ref: main
+      node_version: "22"
+      include_extended_repos: ${{ inputs.include_extended_repos != false }}
+      fail_on_missing_sources: false
+      upsert_issue: false
+      issue_label: surface-audit
+      issue_mode: rolling
+      report_week: ${{ inputs.report_week || '' }}
+    # Uncomment if sibling repositories across orgs require a read-only token:
+    # secrets:
+    #   cross_repo_read_token: ${{ secrets.SURFACE_AUDIT_READ_TOKEN }}

@@ -450,7 +450,7 @@ jobs:
           echo "${OPENGREP_SHA256}  ${BIN}" | sha256sum -c -
           mv "$BIN" .audit-bin/opengrep
           chmod +x .audit-bin/opengrep
-          .audit-bin/opengrep scan --config "$RULES_FILE" --json --output .audit-out/opengrep.json .
+          .audit-bin/opengrep scan --config "$RULES_FILE" --exclude .audit-out --exclude .audit-bin --exclude .audit-tooling --exclude .audit-baseline --json --output .audit-out/opengrep.json .
           python3 .audit-bin/record-status.py opengrep "ok" "" "$RUN_URL"
 
       - name: Record Opengrep failure
@@ -560,7 +560,11 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m pip install --quiet "flux-local==${FLUX_LOCAL_VERSION}"
-          if flux-local test --enable-helm --all-namespaces --path . > .audit-out/flux-local.log 2>&1; then
+          FLUX_PATH="."
+          if [[ -d environments/clusters ]]; then
+            FLUX_PATH="environments/clusters"
+          fi
+          if flux-local test --enable-helm --all-namespaces --path "$FLUX_PATH" > .audit-out/flux-local.log 2>&1; then
             echo '{"errors":[]}' > .audit-out/flux-local.json
             python3 .audit-bin/record-status.py flux-local "ok" "" "$RUN_URL"
           else

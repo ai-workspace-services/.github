@@ -1,0 +1,584 @@
+name: Reusable Mode A Cloud Run Canary Offload
+
+# Mode A (Phase 1) Elastic Cloud Run Canary Offload & TTL Cleanup Lifecycle.
+#
+# Architecture & Guardrails:
+# - Image mirroring is unified under `shipyard-kit/distribution`
+#   (default registry: `asia-northeast1-docker.pkg.dev/xworktech/serverless`).
+# - Enforces immutable source refs (rejects `:latest`), `ttl_minutes` strictly in 15..60
+#   (default 30), and GCP-compliant labels (`managed-by=canary-offloader`,
+#   `canary-mode=mode-a`, `ttl-minutes=<N>`, Unix-epoch `ttl-expires-at=<epoch>`).
+# - Defaults to `dry_run: true` so callers can validate wiring safely before binding
+#   GCP Workload Identity Federation (WIF) secrets.
+# - Probes MUST remain secret-free and side-effect-free (aligned with
+#   `templates/flagger/six-chain-canary-checks.yaml`).
+# - Zero hardcoded secrets, zero long-lived SA keys, and zero legacy org references.
+
+on:
+  workflow_call:
+    inputs:
+      service_name:
+        description: "Canonical service name (e.g. billing-service, accounts, console)"
+        required: true
+        type: string
+      source_image_ref:
+        description: "Immutable source image reference (ghcr.io/shipyard-kit/<svc>:sha-... or @sha256:...; :latest rejected)"
+        required: true
+        type: string
+      target_registry:
+        description: "Target GCP Artifact Registry repository prefix"
+        required: false
+        type: string
+        default: "asia-northeast1-docker.pkg.dev/xworktech/serverless"
+      target_tag:
+        description: "Optional target tag override in Artifact Registry (defaults to source tag or short digest)"
+        required: false
+        type: string
+        default: ""
+      gcp_project_id:
+        description: "Target GCP project ID hosting Cloud Run canary services"
+        required: false
+        type: string
+        default: "xworktech"
+      gcp_region:
+        description: "Target GCP region for Cloud Run canary services"
+        required: false
+        type: string
+        default: "asia-northeast1"
+      ttl_minutes:
+        description: "Ephemeral canary TTL in minutes (strictly 15..60; default 30)"
+        required: false
+        type: number
+        default: 30
+      dry_run:
+        description: "Safe plan-only mode (true by default; requires WIF secrets only when false)"
+        required: false
+        type: boolean
+        default: true
+      cleanup_on_failure:
+        description: "Immediately delete the ephemeral Cloud Run service if deploy or probe fails"
+        required: false
+        type: boolean
+        default: true
+      cleanup_after_probe:
+        description: "Immediately delete the ephemeral Cloud Run service after probes succeed (otherwise rely on ttl-expires-at + */15 reaper)"
+        required: false
+        type: boolean
+        default: false
+      canary_url_override:
+        description: "Optional pre-deployed ephemeral *.run.app URL to probe directly (skips Cloud Run deploy)"
+        required: false
+        type: string
+        default: ""
+      distribution_repo:
+        description: "Unified image mirror repository (<org>/<repo>)"
+        required: false
+        type: string
+        default: "shipyard-kit/distribution"
+      distribution_ref:
+        description: "Git ref of shipyard-kit/distribution containing catalog/canary-images.yaml and scripts/mirror_canary_image.py"
+        required: false
+        type: string
+        default: "main"
+      max_scale:
+        description: "Cloud Run max instance count for ephemeral Mode A canary"
+        required: false
+        type: number
+        default: 1
+      min_scale:
+        description: "Cloud Run min instance count for ephemeral Mode A canary"
+        required: false
+        type: number
+        default: 0
+      probe_paths_json:
+        description: >-
+          JSON array of secret-free six-chain HTTP probes:
+          [{"method":"GET","path":"/readyz","expect_status":200,"expect_body_contains":""}]
+        required: false
+        type: string
+        default: '[{"method":"GET","path":"/readyz","expect_status":200},{"method":"GET","path":"/api/ping","expect_status":200}]'
+      probe_timeout_seconds:
+        description: "Per-probe HTTP timeout in seconds"
+        required: false
+        type: number
+        default: 5
+    secrets:
+      gcp_workload_identity_provider:
+        description: "GCP WIF provider resource name (required only when dry_run is false)"
+        required: false
+      gcp_service_account:
+        description: "GCP deployer/reaper service account email (required only when dry_run is false)"
+        required: false
+    outputs:
+      canary_service_name:
+        description: "Ephemeral Cloud Run service name (canary-<service>-<shortid>)"
+        value: ${{ jobs.validate-and-plan.outputs.canary_service_name }}
+      mirrored_image_ref:
+        description: "Canonical immutable Artifact Registry image reference"
+        value: ${{ jobs.validate-and-plan.outputs.mirrored_image_ref }}
+      canary_url:
+        description: "Ephemeral Cloud Run URL probed during Mode A validation"
+        value: ${{ jobs.deploy-and-probe.outputs.canary_url }}
+      ttl_expires_at:
+        description: "Unix-epoch TTL expiry timestamp attached via Cloud Run label ttl-expires-at"
+        value: ${{ jobs.validate-and-plan.outputs.ttl_expires_at }}
+      dry_run:
+        description: "Whether the workflow ran in safe dry-run mode"
+        value: ${{ jobs.validate-and-plan.outputs.dry_run }}
+
+# No workflow-level write permissions; each job declares minimal least-privilege scopes.
+concurrency:
+  group: canary-offload-${{ github.repository }}-${{ inputs.service_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate-and-plan:
+    name: Validate Inputs & Compute TTL Labels
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      canary_service_name: ${{ steps.plan.outputs.canary_service_name }}
+      mirrored_image_ref: ${{ steps.plan.outputs.mirrored_image_ref }}
+      target_tag: ${{ steps.plan.outputs.target_tag }}
+      ttl_minutes: ${{ steps.plan.outputs.ttl_minutes }}
+      ttl_expires_at: ${{ steps.plan.outputs.ttl_expires_at }}
+      dry_run: ${{ steps.plan.outputs.dry_run }}
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate Mode A parameters, immutability, and TTL bounds
+        id: plan
+        env:
+          INPUT_SERVICE_NAME: ${{ inputs.service_name }}
+          INPUT_SOURCE_IMAGE_REF: ${{ inputs.source_image_ref }}
+          INPUT_TARGET_REGISTRY: ${{ inputs.target_registry }}
+          INPUT_TARGET_TAG: ${{ inputs.target_tag }}
+          INPUT_TTL_MINUTES: ${{ inputs.ttl_minutes }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_MAX_SCALE: ${{ inputs.max_scale }}
+          INPUT_MIN_SCALE: ${{ inputs.min_scale }}
+          INPUT_PROBE_PATHS_JSON: ${{ inputs.probe_paths_json }}
+          INPUT_PROBE_TIMEOUT_SECONDS: ${{ inputs.probe_timeout_seconds }}
+          INPUT_GCP_PROJECT_ID: ${{ inputs.gcp_project_id }}
+          INPUT_GCP_REGION: ${{ inputs.gcp_region }}
+          INPUT_CANARY_URL_OVERRIDE: ${{ inputs.canary_url_override }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import time
+
+          service_name = os.environ["INPUT_SERVICE_NAME"].strip()
+          source_ref = os.environ["INPUT_SOURCE_IMAGE_REF"].strip()
+          target_registry = os.environ["INPUT_TARGET_REGISTRY"].strip().rstrip("/")
+          target_tag = os.environ["INPUT_TARGET_TAG"].strip()
+          dry_run = os.environ["INPUT_DRY_RUN"].strip().lower() == "true"
+          gcp_project = os.environ["INPUT_GCP_PROJECT_ID"].strip()
+          gcp_region = os.environ["INPUT_GCP_REGION"].strip()
+          url_override = os.environ["INPUT_CANARY_URL_OVERRIDE"].strip()
+
+          if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,38}[a-z0-9]?", service_name):
+              raise SystemExit(f"ERROR: invalid service_name: {service_name!r}")
+
+          if not re.fullmatch(r"[a-z0-9.-]+/[a-z0-9._/-]+", target_registry):
+              raise SystemExit(f"ERROR: invalid target_registry: {target_registry!r}")
+
+          if not source_ref or " " in source_ref:
+              raise SystemExit("ERROR: source_image_ref must be a non-empty image reference without spaces")
+
+          # Reject mutable :latest or untagged references.
+          ref_without_digest, _, digest = source_ref.partition("@")
+          if ref_without_digest.endswith(":latest"):
+              raise SystemExit(f"ERROR: mutable :latest tag is forbidden: {source_ref!r}")
+          last_segment = ref_without_digest.rsplit("/", 1)[-1]
+          has_tag = ":" in last_segment
+          if not digest and not has_tag:
+              raise SystemExit(f"ERROR: source_image_ref must include an explicit tag or @sha256 digest: {source_ref!r}")
+          if digest and not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+              raise SystemExit(f"ERROR: invalid digest format in source_image_ref: {digest!r}")
+
+          # Validate TTL strictly within 15..60 minutes.
+          ttl_raw = os.environ["INPUT_TTL_MINUTES"].strip()
+          if not re.fullmatch(r"[0-9]+", ttl_raw):
+              raise SystemExit(f"ERROR: ttl_minutes must be an integer in [15, 60], got {ttl_raw!r}")
+          ttl_minutes = int(ttl_raw)
+          if ttl_minutes < 15 or ttl_minutes > 60:
+              raise SystemExit(f"ERROR: ttl_minutes must be strictly between 15 and 60, got {ttl_minutes}")
+
+          # Validate scale & timeout integers.
+          max_scale = int(os.environ["INPUT_MAX_SCALE"].strip())
+          min_scale = int(os.environ["INPUT_MIN_SCALE"].strip())
+          timeout_s = int(os.environ["INPUT_PROBE_TIMEOUT_SECONDS"].strip())
+          if min_scale < 0 or max_scale < 1 or min_scale > max_scale:
+              raise SystemExit(f"ERROR: invalid scale bounds min={min_scale}, max={max_scale}")
+          if timeout_s < 1 or timeout_s > 60:
+              raise SystemExit(f"ERROR: probe_timeout_seconds must be in [1, 60], got {timeout_s}")
+
+          # Validate probe JSON schema.
+          probes = json.loads(os.environ["INPUT_PROBE_PATHS_JSON"])
+          if not isinstance(probes, list) or not probes:
+              raise SystemExit("ERROR: probe_paths_json must be a non-empty JSON array")
+          for idx, item in enumerate(probes):
+              if not isinstance(item, dict):
+                  raise SystemExit(f"ERROR: probe[{idx}] must be an object")
+              method = str(item.get("method", "GET")).upper()
+              path = str(item.get("path", ""))
+              expect_status = int(item.get("expect_status", 200))
+              if method not in {"GET", "HEAD", "POST"}:
+                  raise SystemExit(f"ERROR: probe[{idx}] unsupported method {method!r}")
+              if not path.startswith("/"):
+                  raise SystemExit(f"ERROR: probe[{idx}] path must start with '/': {path!r}")
+              if expect_status < 100 or expect_status > 599:
+                  raise SystemExit(f"ERROR: probe[{idx}] invalid expect_status {expect_status}")
+
+          # Derive target tag and canary service name.
+          if not target_tag:
+              if has_tag:
+                  target_tag = last_segment.split(":", 1)[1]
+              else:
+                  target_tag = "sha256-" + digest.split(":", 1)[1][:12]
+          if target_tag == "latest":
+              raise SystemExit("ERROR: target_tag must never be 'latest'")
+          if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}", target_tag):
+              raise SystemExit(f"ERROR: invalid target_tag: {target_tag!r}")
+
+          mirrored_ref = f"{target_registry}/{service_name}:{target_tag}"
+          short_id = re.sub(r"[^a-z0-9]", "", target_tag.lower())[-10:] or "canary"
+          canary_service_name = f"canary-{service_name}-{short_id}"[:63].rstrip("-")
+
+          now_epoch = int(time.time())
+          ttl_expires_at = now_epoch + ttl_minutes * 60
+
+          # Validate GCP Cloud Run label constraints (no colons, <=63 chars, [a-z0-9_-]).
+          labels = {
+              "managed-by": "canary-offloader",
+              "canary-mode": "mode-a",
+              "ttl-minutes": str(ttl_minutes),
+              "ttl-expires-at": str(ttl_expires_at),
+          }
+          for k, v in labels.items():
+              if not re.fullmatch(r"[a-z][a-z0-9_-]{0,62}", k):
+                  raise SystemExit(f"ERROR: invalid GCP label key: {k!r}")
+              if not re.fullmatch(r"[a-z0-9_-]{0,63}", v):
+                  raise SystemExit(f"ERROR: invalid GCP label value for {k!r}: {v!r}")
+
+          if url_override and not url_override.startswith("https://"):
+              raise SystemExit(f"ERROR: canary_url_override must use https://, got {url_override!r}")
+
+          out_path = os.environ["GITHUB_OUTPUT"]
+          with open(out_path, "a", encoding="utf-8") as fh:
+              fh.write(f"canary_service_name={canary_service_name}\n")
+              fh.write(f"mirrored_image_ref={mirrored_ref}\n")
+              fh.write(f"target_tag={target_tag}\n")
+              fh.write(f"ttl_minutes={ttl_minutes}\n")
+              fh.write(f"ttl_expires_at={ttl_expires_at}\n")
+              fh.write(f"dry_run={'true' if dry_run else 'false'}\n")
+
+          summary = [
+              "### Mode A Cloud Run Canary Offload Plan",
+              f"- **Dry Run**: `{str(dry_run).lower()}`",
+              f"- **Service**: `{service_name}` → `{canary_service_name}`",
+              f"- **Source Image**: `{source_ref}`",
+              f"- **Mirrored Image**: `{mirrored_ref}`",
+              f"- **Target**: `{gcp_project}` / `{gcp_region}` (`minScale={min_scale}`, `maxScale={max_scale}`)",
+              f"- **TTL**: `{ttl_minutes}m` (expires epoch `{ttl_expires_at}`)",
+              f"- **Labels**: `managed-by=canary-offloader,canary-mode=mode-a,ttl-minutes={ttl_minutes},ttl-expires-at={ttl_expires_at}`",
+              f"- **Probes**: `{len(probes)}` secret-free checks",
+          ]
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+              fh.write("\n".join(summary) + "\n")
+          PY
+
+  mirror-image:
+    name: Mirror Image via shipyard-kit/distribution
+    needs: validate-and-plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out unified mirror convention (read-only)
+        continue-on-error: true
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ inputs.distribution_repo }}
+          ref: ${{ inputs.distribution_ref }}
+          path: .distribution
+          fetch-depth: 1
+          sparse-checkout: |
+            catalog
+            scripts
+          persist-credentials: false
+
+      - name: Authenticate to GCP via Workload Identity Federation (live mode only)
+        if: ${{ inputs.dry_run != true }}
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
+        with:
+          workload_identity_provider: ${{ secrets.gcp_workload_identity_provider }}
+          service_account: ${{ secrets.gcp_service_account }}
+
+      - name: Mirror image to Artifact Registry (or dry-run plan)
+        env:
+          DRY_RUN: ${{ needs.validate-and-plan.outputs.dry_run }}
+          DISTRIBUTION_REPO: ${{ inputs.distribution_repo }}
+          DISTRIBUTION_REF: ${{ inputs.distribution_ref }}
+          SERVICE_NAME: ${{ inputs.service_name }}
+          SOURCE_IMAGE_REF: ${{ inputs.source_image_ref }}
+          TARGET_TAG: ${{ needs.validate-and-plan.outputs.target_tag }}
+          MIRRORED_IMAGE_REF: ${{ needs.validate-and-plan.outputs.mirrored_image_ref }}
+          TTL_MINUTES: ${{ needs.validate-and-plan.outputs.ttl_minutes }}
+        run: |
+          set -euo pipefail
+          HELPER=".distribution/scripts/mirror_canary_image.py"
+          CATALOG=".distribution/catalog/canary-images.yaml"
+          if [[ -f "$HELPER" ]]; then
+            ARGS=(
+              --service "$SERVICE_NAME"
+              --source-ref "$SOURCE_IMAGE_REF"
+              --target-tag "$TARGET_TAG"
+              --ttl-minutes "$TTL_MINUTES"
+            )
+            if [[ -f "$CATALOG" ]]; then
+              ARGS+=(--catalog "$CATALOG")
+            fi
+            if [[ "$DRY_RUN" == "true" ]]; then
+              ARGS+=(--dry-run)
+            fi
+            python3 "$HELPER" "${ARGS[@]}"
+          elif [[ "$DRY_RUN" == "true" ]]; then
+            echo "[dry-run] shipyard-kit/distribution helper not present at ref; planned copy:"
+            echo "[dry-run] crane copy '${SOURCE_IMAGE_REF}' '${MIRRORED_IMAGE_REF}'"
+          else
+            echo "ERROR: unified mirror helper ${HELPER} not found in ${DISTRIBUTION_REPO}@${DISTRIBUTION_REF}" >&2
+            exit 1
+          fi
+
+  deploy-and-probe:
+    name: Deploy Ephemeral Canary & Run Six-Chain Probes
+    needs: [validate-and-plan, mirror-image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      canary_url: ${{ steps.deploy.outputs.canary_url }}
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Authenticate to GCP via Workload Identity Federation (live mode only)
+        if: ${{ inputs.dry_run != true && inputs.canary_url_override == '' }}
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
+        with:
+          workload_identity_provider: ${{ secrets.gcp_workload_identity_provider }}
+          service_account: ${{ secrets.gcp_service_account }}
+
+      - name: Set up gcloud CLI (live mode only)
+        if: ${{ inputs.dry_run != true && inputs.canary_url_override == '' }}
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2
+
+      - name: Deploy ephemeral Cloud Run canary service (or dry-run plan)
+        id: deploy
+        env:
+          DRY_RUN: ${{ needs.validate-and-plan.outputs.dry_run }}
+          GCP_PROJECT_ID: ${{ inputs.gcp_project_id }}
+          GCP_REGION: ${{ inputs.gcp_region }}
+          CANARY_SERVICE_NAME: ${{ needs.validate-and-plan.outputs.canary_service_name }}
+          MIRRORED_IMAGE_REF: ${{ needs.validate-and-plan.outputs.mirrored_image_ref }}
+          TTL_MINUTES: ${{ needs.validate-and-plan.outputs.ttl_minutes }}
+          TTL_EXPIRES_AT: ${{ needs.validate-and-plan.outputs.ttl_expires_at }}
+          MIN_SCALE: ${{ inputs.min_scale }}
+          MAX_SCALE: ${{ inputs.max_scale }}
+          CANARY_URL_OVERRIDE: ${{ inputs.canary_url_override }}
+        run: |
+          set -euo pipefail
+          LABELS="managed-by=canary-offloader,canary-mode=mode-a,ttl-minutes=${TTL_MINUTES},ttl-expires-at=${TTL_EXPIRES_AT}"
+          if [[ -n "$CANARY_URL_OVERRIDE" ]]; then
+            echo "Using caller-provided ephemeral URL override: ${CANARY_URL_OVERRIDE}"
+            echo "canary_url=${CANARY_URL_OVERRIDE}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$DRY_RUN" == "true" ]]; then
+            PLACEHOLDER_URL="https://${CANARY_SERVICE_NAME}-dryrun.${GCP_REGION}.run.app"
+            echo "[dry-run] gcloud run deploy '${CANARY_SERVICE_NAME}' \\"
+            echo "  --project='${GCP_PROJECT_ID}' \\"
+            echo "  --region='${GCP_REGION}' \\"
+            echo "  --image='${MIRRORED_IMAGE_REF}' \\"
+            echo "  --min-instances='${MIN_SCALE}' \\"
+            echo "  --max-instances='${MAX_SCALE}' \\"
+            echo "  --labels='${LABELS}'"
+            echo "canary_url=${PLACEHOLDER_URL}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          gcloud run deploy "$CANARY_SERVICE_NAME" \
+            --project="$GCP_PROJECT_ID" \
+            --region="$GCP_REGION" \
+            --image="$MIRRORED_IMAGE_REF" \
+            --min-instances="$MIN_SCALE" \
+            --max-instances="$MAX_SCALE" \
+            --labels="$LABELS" \
+            --quiet
+          CANARY_URL="$(gcloud run services describe "$CANARY_SERVICE_NAME" \
+            --project="$GCP_PROJECT_ID" \
+            --region="$GCP_REGION" \
+            --format='value(status.url)')"
+          if [[ -z "$CANARY_URL" ]]; then
+            echo "ERROR: failed to resolve ephemeral Cloud Run URL for ${CANARY_SERVICE_NAME}" >&2
+            exit 1
+          fi
+          echo "canary_url=${CANARY_URL}" >> "$GITHUB_OUTPUT"
+
+      - name: Run Mode A secret-free six-chain HTTP probes
+        env:
+          DRY_RUN: ${{ needs.validate-and-plan.outputs.dry_run }}
+          CANARY_URL: ${{ steps.deploy.outputs.canary_url }}
+          PROBE_PATHS_JSON: ${{ inputs.probe_paths_json }}
+          PROBE_TIMEOUT_SECONDS: ${{ inputs.probe_timeout_seconds }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import urllib.error
+          import urllib.request
+
+          dry_run = os.environ["DRY_RUN"] == "true"
+          base_url = os.environ["CANARY_URL"].rstrip("/")
+          timeout_s = int(os.environ["PROBE_TIMEOUT_SECONDS"])
+          probes = json.loads(os.environ["PROBE_PATHS_JSON"])
+
+          failures = []
+          for idx, probe in enumerate(probes, start=1):
+              method = str(probe.get("method", "GET")).upper()
+              path = str(probe["path"])
+              expect_status = int(probe.get("expect_status", 200))
+              expect_body = str(probe.get("expect_body_contains", "") or "")
+              body_payload = probe.get("body")
+              url = f"{base_url}{path}"
+
+              if dry_run:
+                  print(f"[dry-run] probe {idx}/{len(probes)}: {method} {url} -> expect HTTP {expect_status}" + (f" body contains {expect_body!r}" if expect_body else ""))
+                  continue
+
+              data = None
+              headers = {"User-Agent": "shipyard-mode-a-canary-probe/1.0"}
+              if body_payload is not None:
+                  data = (json.dumps(body_payload) if not isinstance(body_payload, str) else body_payload).encode("utf-8")
+                  headers["Content-Type"] = "application/json"
+
+              req = urllib.request.Request(url, data=data, headers=headers, method=method)
+              try:
+                  with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+                      status = resp.status
+                      text = resp.read().decode("utf-8", errors="replace")
+              except urllib.error.HTTPError as exc:
+                  status = exc.code
+                  text = exc.read().decode("utf-8", errors="replace")
+              except Exception as exc:  # noqa: BLE001
+                  failures.append(f"probe {idx} ({method} {url}): request error: {exc}")
+                  continue
+
+              if status != expect_status:
+                  failures.append(f"probe {idx} ({method} {url}): expected HTTP {expect_status}, got {status}")
+                  continue
+              if expect_body and expect_body not in text:
+                  failures.append(f"probe {idx} ({method} {url}): response missing expected substring {expect_body!r}")
+                  continue
+              print(f"[ok] probe {idx}/{len(probes)}: {method} {url} -> HTTP {status}")
+
+          if failures:
+              for line in failures:
+                  print(f"FAIL: {line}")
+              raise SystemExit(1)
+          PY
+
+  cleanup:
+    name: Ephemeral Canary Cleanup / TTL Handoff
+    needs: [validate-and-plan, deploy-and-probe]
+    if: >-
+      always() &&
+      needs.validate-and-plan.result == 'success' &&
+      inputs.canary_url_override == '' &&
+      (
+        ((needs.deploy-and-probe.result == 'failure' || needs.deploy-and-probe.result == 'cancelled') && inputs.cleanup_on_failure == true) ||
+        (needs.deploy-and-probe.result == 'success' && inputs.cleanup_after_probe == true)
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Authenticate to GCP via Workload Identity Federation (live mode only)
+        if: ${{ inputs.dry_run != true }}
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
+        with:
+          workload_identity_provider: ${{ secrets.gcp_workload_identity_provider }}
+          service_account: ${{ secrets.gcp_service_account }}
+
+      - name: Set up gcloud CLI (live mode only)
+        if: ${{ inputs.dry_run != true }}
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2
+
+      - name: Delete ephemeral Cloud Run canary service (or dry-run plan)
+        env:
+          DRY_RUN: ${{ needs.validate-and-plan.outputs.dry_run }}
+          GCP_PROJECT_ID: ${{ inputs.gcp_project_id }}
+          GCP_REGION: ${{ inputs.gcp_region }}
+          CANARY_SERVICE_NAME: ${{ needs.validate-and-plan.outputs.canary_service_name }}
+          TTL_EXPIRES_AT: ${{ needs.validate-and-plan.outputs.ttl_expires_at }}
+          PROBE_RESULT: ${{ needs.deploy-and-probe.result }}
+        run: |
+          set -euo pipefail
+          if [[ "$CANARY_SERVICE_NAME" != canary-* ]]; then
+            echo "ERROR: refusing to delete service without 'canary-' prefix: ${CANARY_SERVICE_NAME}" >&2
+            exit 1
+          fi
+          if [[ "$DRY_RUN" == "true" ]]; then
+            echo "[dry-run] reason=probe_${PROBE_RESULT} ttl_expires_at=${TTL_EXPIRES_AT}"
+            echo "[dry-run] gcloud run services delete '${CANARY_SERVICE_NAME}' --project='${GCP_PROJECT_ID}' --region='${GCP_REGION}' --quiet"
+            exit 0
+          fi
+          gcloud run services delete "$CANARY_SERVICE_NAME" \
+            --project="$GCP_PROJECT_ID" \
+            --region="$GCP_REGION" \
+            --quiet
+
+  ttl-handoff-note:
+    name: Record TTL Reaper Handoff
+    needs: [validate-and-plan, deploy-and-probe]
+    if: >-
+      always() &&
+      needs.validate-and-plan.result == 'success' &&
+      needs.deploy-and-probe.result == 'success' &&
+      inputs.cleanup_after_probe != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - name: Publish TTL expiry & orphan reaper notice
+        env:
+          CANARY_SERVICE_NAME: ${{ needs.validate-and-plan.outputs.canary_service_name }}
+          TTL_MINUTES: ${{ needs.validate-and-plan.outputs.ttl_minutes }}
+          TTL_EXPIRES_AT: ${{ needs.validate-and-plan.outputs.ttl_expires_at }}
+          DRY_RUN: ${{ needs.validate-and-plan.outputs.dry_run }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### Mode A TTL Reaper Handoff"
+            echo "- Service \`${CANARY_SERVICE_NAME}\` carries labels \`managed-by=canary-offloader\`, \`ttl-minutes=${TTL_MINUTES}\`, \`ttl-expires-at=${TTL_EXPIRES_AT}\`."
+            echo "- Scheduled fallback reaper (\`*/15 * * * *\`, template: \`static-analysis/templates/workflows/canary-offload-reaper.yml\`) will delete the service once \`now_epoch >= ttl-expires-at\` (hard ceiling \`90m\` if label is missing or invalid)."
+            echo "- Run mode: \`dry_run=${DRY_RUN}\`."
+          } >> "$GITHUB_STEP_SUMMARY"

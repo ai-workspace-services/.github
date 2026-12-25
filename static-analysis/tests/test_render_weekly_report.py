@@ -429,6 +429,8 @@ class TestRenderWeeklyReport(unittest.TestCase):
             "enable_knip",
             "enable_deadcode",
             "enable_golangci",
+            "enable_flutter_analyze",
+            "enable_dart_code_linter",
             "enable_jscpd",
             "enable_depcruise",
             "enable_opengrep",
@@ -437,6 +439,8 @@ class TestRenderWeeklyReport(unittest.TestCase):
             "enable_kubelinter",
             "enable_flux_local",
             "enable_db_readonly",
+            "flutter_version",
+            "flutter_working_directory",
             "fetch_days",
             "upsert_issue",
             "issue_label",
@@ -469,6 +473,117 @@ class TestRenderWeeklyReport(unittest.TestCase):
                 f"Expected commit SHA pin for action ref: {ref}",
             )
         self.assertGreaterEqual(raw.count("sha256sum -c -"), 4)
+
+    def test_flutter_analyze_and_dart_code_linter_parsing_and_hotspots(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            repo = td / "flutter-app"
+            repo.mkdir()
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.email", "test@example.com"], check=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.name", "Test"], check=True)
+            target = repo / "lib/ui/home_page.dart"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("class HomePage {}\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "init"], check=True)
+            for idx in range(6):
+                target.write_text(f"// rev {idx}\nclass HomePage {{}}\n", encoding="utf-8")
+                subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+                subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", f"rev {idx}"], check=True)
+
+            fa_json = {
+                "version": 1,
+                "diagnostics": [
+                    {
+                        "code": "unused_import",
+                        "severity": "WARNING",
+                        "location": {
+                            "file": "lib/ui/home_page.dart",
+                            "range": {"start": {"line": 2, "column": 1}},
+                        },
+                        "problemMessage": "Unused import: 'dart:async'.",
+                    },
+                    {
+                        "code": "prefer_const_constructors",
+                        "severity": "INFO",
+                        "location": {
+                            "file": "lib/ui/home_page.dart",
+                            "range": {"start": {"line": 12, "column": 5}},
+                        },
+                        "problemMessage": "Use 'const' with the constructor.",
+                    },
+                ],
+            }
+            dcl_json = {
+                "formatVersion": 1,
+                "unusedFiles": [{"path": "lib/ui/orphan_widget.dart"}],
+                "records": [
+                    {
+                        "path": "lib/ui/home_page.dart",
+                        "issues": [
+                            {
+                                "ruleId": "avoid-non-null-assertion",
+                                "severity": "warning",
+                                "message": "Avoid using non-null assertion.",
+                                "location": {"start": {"line": 20, "column": 9}},
+                            }
+                        ],
+                        "antiPatternCases": [],
+                        "functions": {
+                            "build": {
+                                "metrics": [
+                                    {
+                                        "metricsId": "cyclomatic-complexity",
+                                        "value": 40,
+                                        "level": "alarm",
+                                    }
+                                ]
+                            }
+                        },
+                    }
+                ],
+            }
+            fa_p = td / "flutter-analyze.json"
+            dcl_p = td / "dart-code-linter.json"
+            out_md = td / "report.md"
+            out_base = td / "baseline.json"
+            fa_p.write_text(json.dumps(fa_json), encoding="utf-8")
+            dcl_p.write_text(json.dumps(dcl_json), encoding="utf-8")
+
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(RENDER_SCRIPT),
+                    "--repo", "shipyard-products/flutter-app",
+                    "--week", "2026-W52",
+                    "--git-repo", str(repo),
+                    "--flutter-analyze", str(fa_p),
+                    "--dart-code-linter", str(dcl_p),
+                    "--output", str(out_md),
+                    "--output-baseline-json", str(out_base),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+            report = out_md.read_text(encoding="utf-8")
+            baseline = json.loads(out_base.read_text(encoding="utf-8"))
+            self.assertEqual(baseline["metrics"]["flutter_analyze_issues"], 2)
+            self.assertEqual(baseline["metrics"]["dcl_lint_issues"], 1)
+            self.assertEqual(baseline["metrics"]["dcl_complexity_findings"], 1)
+            self.assertEqual(baseline["metrics"]["dcl_unused_files"], 1)
+            self.assertEqual(baseline["metrics"]["deletable_candidates"], 2)
+
+            self.assertIn("lib/ui/orphan_widget.dart", report)
+            self.assertIn("unused_import", report)
+            self.assertIn("avoid-non-null-assertion", report)
+            self.assertIn("prefer_const_constructors", report)
+            sec3 = report.split(EXPECTED_HEADINGS[2], 1)[1].split(EXPECTED_HEADINGS[3], 1)[0]
+            # 7 commits, cognitive=40, dup=0 -> log2(8) * (1 + 40/20) = 9.00
+            self.assertIn("`lib/ui/home_page.dart` | 7 |", sec3)
+            self.assertIn("| 9.00 |", sec3)
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ on:
   workflow_call:
     inputs:
       stack:
-        description: "Target repository stack: ts-nextjs | go | gitops-yaml | db-readonly | multi"
+        description: "Target repository stack: ts-nextjs | go | flutter-dart | gitops-yaml | db-readonly | multi"
         required: false
         type: string
         default: "multi"
@@ -35,6 +35,16 @@ on:
         default: false
       enable_golangci:
         description: "Run golangci-lint (analyze-only JSON report)"
+        required: false
+        type: boolean
+        default: false
+      enable_flutter_analyze:
+        description: "Run Dart/Flutter static analyzer (dart analyze --format=json, analyze-only)"
+        required: false
+        type: boolean
+        default: false
+      enable_dart_code_linter:
+        description: "Run dart_code_linter metrics, lint rules, and unused-files audit (analyze-only)"
         required: false
         type: boolean
         default: false
@@ -108,6 +118,16 @@ on:
         required: false
         type: string
         default: "22"
+      flutter_version:
+        description: "Flutter SDK version when Flutter/Dart checks are enabled"
+        required: false
+        type: string
+        default: "3.50.1"
+      flutter_working_directory:
+        description: "Relative directory containing pubspec.yaml for Flutter/Dart checks"
+        required: false
+        type: string
+        default: "."
       min_index_mb:
         description: "Minimum unused index size (MB) shown in DB health snapshot"
         required: false
@@ -157,6 +177,7 @@ env:
   DEPCRUISE_VERSION: "16.10.2"
   SQLFLUFF_VERSION: "3.4.0"
   FLUX_LOCAL_VERSION: "7.8.0"
+  DART_CODE_LINTER_VERSION: "4.4.5"
 
 jobs:
   audit:
@@ -217,6 +238,14 @@ jobs:
         with:
           go-version: ${{ inputs.go_version }}
 
+      - name: Set up Flutter (when Flutter/Dart checks enabled)
+        if: ${{ inputs.enable_flutter_analyze || inputs.enable_dart_code_linter }}
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version: ${{ inputs.flutter_version }}
+          channel: stable
+          cache: true
+
       - name: Initialize metadata & status manifest
         id: meta
         env:
@@ -245,7 +274,7 @@ jobs:
           tools = [
               "knip", "deadcode", "deadcode-test", "golangci-lint", "jscpd",
               "depcruise", "opengrep", "sqlfluff", "squawk", "kubelinter",
-              "flux-local", "db-readonly",
+              "flux-local", "db-readonly", "flutter-analyze", "dart-code-linter",
           ]
           data = {"tools": {t: {"status": "skipped (n/a)", "reason": "not enabled", "link": ""} for t in tools}}
           pathlib.Path(".audit-out/status.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
@@ -374,6 +403,184 @@ jobs:
         env:
           RUN_URL: ${{ steps.meta.outputs.run_url }}
         run: python3 .audit-bin/record-status.py golangci-lint "failed" "golangci-lint exited non-zero; inspect step logs" "$RUN_URL"
+
+      - name: Install Flutter/Dart dependencies (read-only)
+        if: ${{ inputs.enable_flutter_analyze || inputs.enable_dart_code_linter }}
+        id: flutter_deps
+        continue-on-error: true
+        env:
+          INPUT_FLUTTER_DIR: ${{ inputs.flutter_working_directory }}
+        run: |
+          set -euo pipefail
+          FLUTTER_DIR="${INPUT_FLUTTER_DIR:-.}"
+          if [[ ! -d "$FLUTTER_DIR" || ! -f "$FLUTTER_DIR/pubspec.yaml" ]]; then
+            echo "pubspec.yaml not found under '${FLUTTER_DIR}'; skipping flutter pub get"
+            exit 0
+          fi
+          (cd "$FLUTTER_DIR" && flutter pub get)
+
+      - name: Run flutter analyze (analyze-only)
+        if: ${{ inputs.enable_flutter_analyze }}
+        id: flutter_analyze
+        continue-on-error: true
+        env:
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+          INPUT_FLUTTER_DIR: ${{ inputs.flutter_working_directory }}
+        run: |
+          set -euo pipefail
+          FLUTTER_DIR="${INPUT_FLUTTER_DIR:-.}"
+          if [[ ! -f "$FLUTTER_DIR/pubspec.yaml" ]]; then
+            python3 .audit-bin/record-status.py flutter-analyze "skipped (n/a)" "pubspec.yaml not found" "$RUN_URL"
+            exit 0
+          fi
+          RAW_FILE="$(pwd)/.audit-out/flutter-analyze.raw"
+          OUT_FILE="$(pwd)/.audit-out/flutter-analyze.json"
+          REPO_ROOT="$(pwd)"
+          RC=0
+          (cd "$FLUTTER_DIR" && dart analyze --format=json) > "$RAW_FILE" || RC=$?
+          RAW_FILE="$RAW_FILE" OUT_FILE="$OUT_FILE" REPO_ROOT="$REPO_ROOT" python3 - <<'PY'
+          import json, os, pathlib, sys
+          raw = pathlib.Path(os.environ["RAW_FILE"]).read_text(encoding="utf-8", errors="replace")
+          repo_root = pathlib.Path(os.environ["REPO_ROOT"]).resolve()
+          parsed = None
+          for line in reversed(raw.splitlines()):
+              s = line.strip()
+              if s.startswith("{") and '"diagnostics"' in s:
+                  try:
+                      obj = json.loads(s)
+                      if isinstance(obj, dict) and isinstance(obj.get("diagnostics"), list):
+                          parsed = obj
+                          break
+                  except json.JSONDecodeError:
+                      continue
+          if parsed is None:
+              try:
+                  obj = json.loads(raw)
+                  if isinstance(obj, dict) and isinstance(obj.get("diagnostics"), list):
+                      parsed = obj
+              except json.JSONDecodeError:
+                  pass
+          if parsed is None:
+              print("dart analyze did not emit valid JSON diagnostics", file=sys.stderr)
+              sys.exit(1)
+          for diag in parsed.get("diagnostics", []):
+              if not isinstance(diag, dict):
+                  continue
+              loc = diag.get("location")
+              if isinstance(loc, dict) and loc.get("file"):
+                  fp = pathlib.Path(str(loc["file"]))
+                  if fp.is_absolute():
+                      try:
+                          loc["file"] = fp.resolve().relative_to(repo_root).as_posix()
+                      except ValueError:
+                          loc["file"] = fp.as_posix()
+                  else:
+                      loc["file"] = fp.as_posix()
+          pathlib.Path(os.environ["OUT_FILE"]).write_text(
+              json.dumps(parsed, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          PY
+          python3 .audit-bin/record-status.py flutter-analyze "ok" "" "$RUN_URL"
+
+      - name: Record flutter-analyze failure
+        if: ${{ inputs.enable_flutter_analyze && steps.flutter_analyze.outcome == 'failure' }}
+        env:
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+        run: python3 .audit-bin/record-status.py flutter-analyze "failed" "flutter-analyze exited non-zero; inspect step logs" "$RUN_URL"
+
+      - name: Run dart_code_linter (analyze-only)
+        if: ${{ inputs.enable_dart_code_linter }}
+        id: dart_code_linter
+        continue-on-error: true
+        env:
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+          INPUT_FLUTTER_DIR: ${{ inputs.flutter_working_directory }}
+        run: |
+          set -euo pipefail
+          FLUTTER_DIR="${INPUT_FLUTTER_DIR:-.}"
+          if [[ ! -f "$FLUTTER_DIR/pubspec.yaml" || ! -d "$FLUTTER_DIR/lib" ]]; then
+            python3 .audit-bin/record-status.py dart-code-linter "skipped (n/a)" "pubspec.yaml or lib/ not found" "$RUN_URL"
+            exit 0
+          fi
+          OUT_ANALYZE="$(pwd)/.audit-out/dcl-analyze.raw"
+          OUT_UNUSED="$(pwd)/.audit-out/dcl-unused.raw"
+          OUT_FILE="$(pwd)/.audit-out/dart-code-linter.json"
+          if grep -Eq '^\s*dart_code_linter\s*:' "$FLUTTER_DIR/pubspec.yaml"; then
+            DCL_CMD=(dart run dart_code_linter:metrics)
+          else
+            dart pub global activate dart_code_linter "${DART_CODE_LINTER_VERSION}"
+            DCL_CMD=(dart pub global run dart_code_linter:metrics)
+          fi
+          (cd "$FLUTTER_DIR" && "${DCL_CMD[@]}" analyze lib --reporter=json --no-fatal-style --no-fatal-warnings --no-fatal-found) > "$OUT_ANALYZE" || true
+          (cd "$FLUTTER_DIR" && "${DCL_CMD[@]}" check-unused-files lib --reporter=json --no-fatal-unused) > "$OUT_UNUSED" || true
+          OUT_ANALYZE="$OUT_ANALYZE" OUT_UNUSED="$OUT_UNUSED" OUT_FILE="$OUT_FILE" FLUTTER_DIR="$FLUTTER_DIR" python3 - <<'PY'
+          import json, os, pathlib
+
+          def norm_prefix(rel_path: str, prefix: str) -> str:
+              p = str(rel_path or "").strip().replace("\\", "/")
+              while p.startswith("./"):
+                  p = p[2:]
+              pref = prefix.strip().replace("\\", "/").strip("/")
+              if pref in ("", "."):
+                  return p
+              return f"{pref}/{p}" if p else pref
+
+          def load_obj(path_str: str) -> dict:
+              raw = pathlib.Path(path_str).read_text(encoding="utf-8", errors="replace").strip()
+              if not raw:
+                  return {}
+              try:
+                  obj = json.loads(raw)
+                  return obj if isinstance(obj, dict) else {}
+              except json.JSONDecodeError:
+                  for line in reversed(raw.splitlines()):
+                      s = line.strip()
+                      if s.startswith("{"):
+                          try:
+                              obj = json.loads(s)
+                              if isinstance(obj, dict):
+                                  return obj
+                          except json.JSONDecodeError:
+                              continue
+                  return {}
+
+          flutter_dir = os.environ.get("FLUTTER_DIR", ".")
+          analyze_obj = load_obj(os.environ["OUT_ANALYZE"])
+          unused_obj = load_obj(os.environ["OUT_UNUSED"])
+          records = []
+          for rec in analyze_obj.get("records") or []:
+              if isinstance(rec, dict):
+                  rec = dict(rec)
+                  if rec.get("path"):
+                      rec["path"] = norm_prefix(rec["path"], flutter_dir)
+                  records.append(rec)
+          unused_files = []
+          for uf in unused_obj.get("unusedFiles") or []:
+              if isinstance(uf, dict):
+                  uf = dict(uf)
+                  if uf.get("path"):
+                      uf["path"] = norm_prefix(uf["path"], flutter_dir)
+                  unused_files.append(uf)
+              elif isinstance(uf, str) and uf.strip():
+                  unused_files.append({"path": norm_prefix(uf, flutter_dir)})
+          merged = {
+              "formatVersion": analyze_obj.get("formatVersion") or unused_obj.get("formatVersion") or 1,
+              "records": records,
+              "unusedFiles": unused_files,
+          }
+          pathlib.Path(os.environ["OUT_FILE"]).write_text(
+              json.dumps(merged, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          PY
+          python3 .audit-bin/record-status.py dart-code-linter "ok" "" "$RUN_URL"
+
+      - name: Record dart_code_linter failure
+        if: ${{ inputs.enable_dart_code_linter && steps.dart_code_linter.outcome == 'failure' }}
+        env:
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+        run: python3 .audit-bin/record-status.py dart-code-linter "failed" "dart_code_linter exited non-zero; inspect step logs" "$RUN_URL"
 
       - name: Run jscpd (analyze-only)
         if: ${{ inputs.enable_jscpd }}
@@ -634,7 +841,7 @@ jobs:
         run: python3 .audit-bin/record-status.py db-readonly "failed" "read-only DB snapshot failed; inspect step logs" "$RUN_URL"
 
       - name: Fetch previous baseline from rolling audit Issue (read-only)
-        if: ${{ inputs.enable_opengrep || inputs.enable_knip || inputs.enable_deadcode || inputs.enable_golangci || inputs.enable_jscpd || inputs.enable_depcruise || inputs.enable_sqlfluff || inputs.enable_squawk || inputs.enable_kubelinter || inputs.enable_flux_local }}
+        if: ${{ inputs.enable_opengrep || inputs.enable_knip || inputs.enable_deadcode || inputs.enable_golangci || inputs.enable_flutter_analyze || inputs.enable_dart_code_linter || inputs.enable_jscpd || inputs.enable_depcruise || inputs.enable_sqlfluff || inputs.enable_squawk || inputs.enable_kubelinter || inputs.enable_flux_local }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -703,7 +910,9 @@ jobs:
             "squawk:.audit-out/squawk.json" \
             "kubelinter:.audit-out/kubelinter.json" \
             "flux-local:.audit-out/flux-local.json" \
-            "db-readonly:.audit-out/db-readonly.json"; do
+            "db-readonly:.audit-out/db-readonly.json" \
+            "flutter-analyze:.audit-out/flutter-analyze.json" \
+            "dart-code-linter:.audit-out/dart-code-linter.json"; do
             flag="${pair%%:*}"
             path="${pair#*:}"
             if [[ -f "$path" ]]; then

@@ -95,6 +95,7 @@ class TemplateValidationTests(unittest.TestCase):
             "knip.yaml",
             "jscpd.yaml",
             "golangci.yml",
+            "analysis_options.yaml",
             "kube-linter.yaml",
             "surface-audit.yaml",
         ]
@@ -140,6 +141,15 @@ class TemplateValidationTests(unittest.TestCase):
         kubelinter = yaml.safe_load((CONFIGS_DIR / "kube-linter.yaml").read_text(encoding="utf-8"))
         self.assertIn("compose/**", kubelinter["checks"]["ignorePaths"])
 
+        analysis_opts = yaml.safe_load((CONFIGS_DIR / "analysis_options.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(analysis_opts["include"], "package:flutter_lints/flutter.yaml")
+        self.assertIn("**/*.g.dart", analysis_opts["analyzer"]["exclude"])
+        self.assertIn("**/*.freezed.dart", analysis_opts["analyzer"]["exclude"])
+        self.assertIn("**/l10n/**", analysis_opts["analyzer"]["exclude"])
+        self.assertIn("dart_code_linter", analysis_opts["analyzer"]["plugins"])
+        self.assertEqual(analysis_opts["dart_code_linter"]["metrics"]["cyclomatic-complexity"], 20)
+        self.assertEqual(analysis_opts["dart_code_linter"]["metrics"]["maximum-nesting-level"], 5)
+
         surface_cfg = yaml.safe_load((CONFIGS_DIR / "surface-audit.yaml").read_text(encoding="utf-8"))
         self.assertEqual(surface_cfg["mode"], "analyze-only")
         self.assertIs(surface_cfg["readOnly"], True)
@@ -155,6 +165,7 @@ class TemplateValidationTests(unittest.TestCase):
         expected_workflows = [
             "weekly-ts-nextjs.yml",
             "weekly-go-service.yml",
+            "weekly-flutter-dart.yml",
             "weekly-gitops-yaml.yml",
             "weekly-db-readonly.yml",
         ]
@@ -203,6 +214,11 @@ class TemplateValidationTests(unittest.TestCase):
         self.assertEqual(gitops_wf["jobs"]["audit"]["with"]["stack"], "gitops-yaml")
         self.assertTrue(gitops_wf["jobs"]["audit"]["with"]["enable_kubelinter"])
         self.assertTrue(gitops_wf["jobs"]["audit"]["with"]["enable_flux_local"])
+
+        flutter_wf = yaml.safe_load((WORKFLOWS_DIR / "weekly-flutter-dart.yml").read_text(encoding="utf-8"))
+        self.assertEqual(flutter_wf["jobs"]["audit"]["with"]["stack"], "flutter-dart")
+        self.assertIs(flutter_wf["jobs"]["audit"]["with"]["enable_flutter_analyze"], True)
+        self.assertIs(flutter_wf["jobs"]["audit"]["with"]["enable_dart_code_linter"], True)
 
         surface_wf_path = WORKFLOWS_DIR / "weekly-surface-audit.yml"
         self.assertTrue(surface_wf_path.is_file(), f"Missing workflow template: {surface_wf_path}")

@@ -30,6 +30,7 @@ Analyze-only configuration templates, read-only SQL catalog audit script, and co
 | **Phase 1** | 立刻能删代码 | `shipyard-kit/accounts` | `deadcode ./cmd/...` + `go vet` + shared 8 Opengrep rules | `workflows/weekly-go-service.yml` |
 | **Phase 2** | **指导重构拆解** (Architecture boundaries, duplication, 90d Churn hotspot ranking) | `shipyard-kit/portal` | `dependency-cruiser` (`configs/dependency-cruiser.cjs`) + `jscpd` (`configs/jscpd.yaml`) | `workflows/weekly-ts-nextjs.yml` |
 | **Phase 2** | 指导重构拆解 | `shipyard-kit/xconnect-controller`, `shipyard-kit/accounts` | `golangci-lint` Go `1.25.1` (`configs/golangci.yml`) + `jscpd` (`configs/jscpd.yaml`) | `workflows/weekly-go-service.yml` |
+| **Phase 2** | 指导重构拆解 | Flutter / Dart UI repos (opt-in) | `analysis_options.yaml` (`configs/analysis_options.yaml`) + `flutter analyze` + `dart_code_linter` (`enable_flutter_analyze` / `enable_dart_code_linter`, default `false`) + `jscpd` (`configs/jscpd.yaml`) | `workflows/weekly-flutter-dart.yml` |
 | **Phase 3** | **配置与 DB 债** (YAML-only infra lint, incremental DDL safety, read-only DB catalog health) | `cloud-neutral-infra/gitops` | YAML-only: `.kube-linter.yaml` (`configs/kube-linter.yaml`) + `kubeconform` + `flux-local` + `actionlint` (zero `.json` or scripts) | `workflows/weekly-gitops-yaml.yml` |
 | **Phase 3** | 配置与 DB 债 | `shipyard-kit/accounts` | `.sqlfluff` (`configs/sqlfluff.ini`, report-only) + `.squawk.toml` (`configs/squawk.toml`, incremental `*.up.sql` only; exclude `sql/migrations/tests/` & `sql/init/`) | `workflows/weekly-go-service.yml` (enable SQL flags) |
 | **Phase 3** | 配置与 DB 债 | `shipyard-kit/postgresql` | `helm lint` + `kubeconform` + read-only `sql/pg-unused-objects.sql` (gated on `vars.ENABLE_DB_READONLY_AUDIT == 'true'` + Vault OIDC + read replica DSN) | `workflows/weekly-db-readonly.yml` |
@@ -87,6 +88,7 @@ Snapshot captured on `2026-12-22` from isolated audit clones (before merging loc
 | `configs/dependency-cruiser.cjs` | `.dependency-cruiser.cjs` | Next.js App Router (`portal`) |
 | `configs/jscpd.yaml` | `.jscpd.yaml` | TS / Next.js & Go services |
 | `configs/golangci.yml` | `.golangci.yml` | Go `1.25.1` (`accounts`, `xconnect-controller`, `billing-service`, `content-service`) |
+| `configs/analysis_options.yaml` | `analysis_options.yaml` | Flutter / Dart UI (`flutter_lints` + `dart_code_linter`, excludes generated files) |
 | `configs/kube-linter.yaml` | `.kube-linter.yaml` | GitOps YAML-only (`cloud-neutral-infra/gitops`) |
 | `configs/sqlfluff.ini` | `.sqlfluff` | PostgreSQL SQL debt report (`shipyard-kit/accounts`) |
 | `configs/squawk.toml` | `.squawk.toml` | Incremental `*.up.sql` migrations (`shipyard-kit/accounts`) |
@@ -94,6 +96,7 @@ Snapshot captured on `2026-12-22` from isolated audit clones (before merging loc
 | `sql/pg-unused-objects.sql` | Executed by reusable engine (read-only) | PostgreSQL catalog health (`shipyard-kit/postgresql`) |
 | `workflows/weekly-ts-nextjs.yml` | `.github/workflows/weekly-static-audit.yml` | TS / Next.js / TS Worker |
 | `workflows/weekly-go-service.yml` | `.github/workflows/weekly-static-audit.yml` | Go services |
+| `workflows/weekly-flutter-dart.yml` | `.github/workflows/weekly-static-audit.yml` | Flutter / Dart UI (opt-in `enable_flutter_analyze` & `enable_dart_code_linter`) |
 | `workflows/weekly-gitops-yaml.yml` | `.github/workflows/weekly-static-audit.yml` | GitOps YAML-only |
 | `workflows/weekly-db-readonly.yml` | `.github/workflows/weekly-db-readonly-audit.yml` | DB read-only (gated by `vars.ENABLE_DB_READONLY_AUDIT == 'true'`) |
 | `workflows/weekly-surface-audit.yml` | `.github/workflows/weekly-surface-audit.yml` | Cross-repo API/SSR/Frontend & extended-interface weekly audit (label `surface-audit`) |

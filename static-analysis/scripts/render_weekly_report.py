@@ -44,6 +44,8 @@ ALL_TRACKED_TOOLS: Tuple[str, ...] = (
     "kubelinter",
     "flux-local",
     "db-readonly",
+    "flutter-analyze",
+    "dart-code-linter",
 )
 
 TOOL_ALIAS_MAP: Dict[str, str] = {
@@ -60,6 +62,11 @@ TOOL_ALIAS_MAP: Dict[str, str] = {
     "dependency_cruiser": "depcruise",
     "kube-linter": "kubelinter",
     "kube_linter": "kubelinter",
+    "flutter_analyze": "flutter-analyze",
+    "flutter-analyze": "flutter-analyze",
+    "dart_code_linter": "dart-code-linter",
+    "dart-code-linter": "dart-code-linter",
+    "dcl": "dart-code-linter",
 }
 
 METRIC_LABELS: Tuple[Tuple[str, str], ...] = (
@@ -70,6 +77,10 @@ METRIC_LABELS: Tuple[Tuple[str, str], ...] = (
     ("deadcode_test_funcs", "Go deadcode (-test) 不可达函数"),
     ("golangci_issues", "golangci-lint 问题"),
     ("gocognit_findings", "gocognit 高认知复杂度函数"),
+    ("flutter_analyze_issues", "Flutter/Dart analyze 问题"),
+    ("dcl_lint_issues", "dart_code_linter 规则与反模式"),
+    ("dcl_complexity_findings", "dart_code_linter 高复杂度函数"),
+    ("dcl_unused_files", "dart_code_linter 孤儿文件"),
     ("jscpd_clones", "jscpd 重复代码块"),
     ("jscpd_duplicated_lines", "jscpd 重复行数"),
     ("depcruise_violations", "depcruise 架构违规"),
@@ -635,6 +646,152 @@ def parse_flux_local(data: Any) -> Tuple[List[Dict[str, Any]], Dict[str, int], L
     return debt, {"flux_local_errors": count}, fps
 
 
+FLUTTER_UNUSED_CODES = frozenset(
+    {
+        "unused_import",
+        "unused_local_variable",
+        "unused_element",
+        "unused_field",
+        "dead_code",
+        "unnecessary_import",
+    }
+)
+
+
+def parse_flutter_analyze(
+    data: Any,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, int], List[str]]:
+    deletable: List[Dict[str, Any]] = []
+    debt: List[Dict[str, Any]] = []
+    fps: List[str] = []
+    count = 0
+    if not isinstance(data, dict):
+        return deletable, debt, {"flutter_analyze_issues": 0}, fps
+
+    diagnostics = data.get("diagnostics") or []
+    if not isinstance(diagnostics, list):
+        return deletable, debt, {"flutter_analyze_issues": 0}, fps
+
+    for diag in diagnostics:
+        if not isinstance(diag, dict):
+            continue
+        code = str(diag.get("code") or "dart-diagnostic").strip()
+        severity = str(diag.get("severity") or "warning").lower()
+        msg = sanitize_text(diag.get("problemMessage") or diag.get("message") or "")
+        loc_obj = diag.get("location") if isinstance(diag.get("location"), dict) else {}
+        fp = normalize_path(loc_obj.get("file") or "")
+        start = ((loc_obj.get("range") or {}).get("start") or {}) if isinstance(loc_obj.get("range"), dict) else {}
+        line = start.get("line", "")
+        loc = f"{fp}:{line}" if (fp and line) else fp
+        count += 1
+        fps.append(f"flutter-analyze:{code}:{fp}:{line}")
+
+        if code.lower() in FLUTTER_UNUSED_CODES:
+            deletable.append(
+                {
+                    "tool": "flutter-analyze",
+                    "kind": code.lower(),
+                    "target": loc or code,
+                    "reason": msg or f"Dart analyzer 诊断: {code}",
+                    "confidence": "高",
+                }
+            )
+        else:
+            debt.append(
+                {
+                    "tool": "flutter-analyze",
+                    "rule": code,
+                    "severity": severity,
+                    "location": loc or "-",
+                    "message": msg,
+                }
+            )
+    return deletable, debt, {"flutter_analyze_issues": count}, fps
+
+
+def parse_dart_code_linter(
+    data: Any,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, float], Dict[str, int], List[str]]:
+    deletable: List[Dict[str, Any]] = []
+    debt: List[Dict[str, Any]] = []
+    complexity_by_file: Dict[str, float] = {}
+    counts = {
+        "dcl_lint_issues": 0,
+        "dcl_complexity_findings": 0,
+        "dcl_unused_files": 0,
+    }
+    fps: List[str] = []
+    if not isinstance(data, dict):
+        return deletable, debt, complexity_by_file, counts, fps
+
+    for uf in data.get("unusedFiles") or []:
+        path = normalize_path(uf.get("path", "") if isinstance(uf, dict) else str(uf))
+        if not path:
+            continue
+        counts["dcl_unused_files"] += 1
+        deletable.append(
+            {
+                "tool": "dart-code-linter",
+                "kind": "unused-file",
+                "target": path,
+                "reason": "未被 lib/ 入口引用的孤儿 Dart 文件",
+                "confidence": "高",
+            }
+        )
+        fps.append(f"dart-code-linter:unused-file:{path}")
+
+    for rec in data.get("records") or []:
+        if not isinstance(rec, dict):
+            continue
+        fp = normalize_path(rec.get("path") or "")
+        for key in ("issues", "antiPatternCases"):
+            for issue in rec.get(key) or []:
+                if not isinstance(issue, dict):
+                    continue
+                rule_id = str(issue.get("ruleId") or "dcl-rule").strip()
+                severity = str(issue.get("severity") or "warning").lower()
+                msg = sanitize_text(issue.get("message") or "")
+                span = issue.get("location") if isinstance(issue.get("location"), dict) else {}
+                start = span.get("start") if isinstance(span.get("start"), dict) else {}
+                line = start.get("line", "")
+                loc = f"{fp}:{line}" if (fp and line) else fp
+                counts["dcl_lint_issues"] += 1
+                debt.append(
+                    {
+                        "tool": "dart-code-linter",
+                        "rule": rule_id,
+                        "severity": severity,
+                        "location": loc or "-",
+                        "message": msg,
+                    }
+                )
+                fps.append(f"dart-code-linter:{rule_id}:{fp}:{line}")
+
+        functions = rec.get("functions")
+        if isinstance(functions, dict):
+            for fn_name, fn_info in functions.items():
+                if not isinstance(fn_info, dict):
+                    continue
+                for metric in fn_info.get("metrics") or []:
+                    if not isinstance(metric, dict):
+                        continue
+                    metric_id = str(metric.get("metricsId") or metric.get("id") or "").strip().lower()
+                    if metric_id not in ("cyclomatic-complexity", "maximum-nesting-level"):
+                        continue
+                    raw_val = metric.get("value")
+                    if not isinstance(raw_val, (int, float)):
+                        continue
+                    level = str(metric.get("level") or "").strip().lower()
+                    threshold = 20 if metric_id == "cyclomatic-complexity" else 5
+                    if level in ("warning", "alarm") or raw_val > threshold:
+                        counts["dcl_complexity_findings"] += 1
+                        if fp:
+                            complexity_by_file[fp] = complexity_by_file.get(fp, 0.0) + float(raw_val)
+                        fps.append(f"dart-code-linter:{metric_id}:{fp}:{fn_name}")
+
+    return deletable, debt, complexity_by_file, counts, fps
+
+
 def _size_mb(item: Dict[str, Any]) -> float:
     if item.get("size_mb") is not None:
         return float(item["size_mb"])
@@ -1022,6 +1179,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--kubelinter", help="Path to KubeLinter JSON output")
     p.add_argument("--flux-local", help="Path to flux-local JSON output")
     p.add_argument("--db-readonly", help="Path to redacted read-only DB snapshot JSON")
+    p.add_argument("--flutter-analyze", help="Path to dart analyze --format=json output")
+    p.add_argument("--dart-code-linter", help="Path to merged dart_code_linter JSON output")
     p.add_argument("--status-json", help="Path to tool execution status manifest JSON")
     p.add_argument("--prev-baseline-json", help="Path to previous week baseline JSON")
     p.add_argument("--repo", default="unknown/unknown", help="Repository label (<org>/<repo>)")
@@ -1058,6 +1217,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "kubelinter": args.kubelinter,
         "flux-local": args.flux_local,
         "db-readonly": args.db_readonly,
+        "flutter-analyze": args.flutter_analyze,
+        "dart-code-linter": args.dart_code_linter,
     }
     loaded: Dict[str, Any] = {}
     provided_flags: Dict[str, bool] = {}
@@ -1162,6 +1323,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if loaded["flux-local"] is not None:
         debt, c, fp = parse_flux_local(loaded["flux-local"])
         debt_items.extend(debt)
+        metrics.update(c)
+        fingerprints.extend(fp)
+
+    if loaded["flutter-analyze"] is not None:
+        d, debt, c, fp = parse_flutter_analyze(loaded["flutter-analyze"])
+        deletable.extend(d)
+        debt_items.extend(debt)
+        metrics.update(c)
+        fingerprints.extend(fp)
+
+    if loaded["dart-code-linter"] is not None:
+        d, debt, cog, c, fp = parse_dart_code_linter(loaded["dart-code-linter"])
+        deletable.extend(d)
+        debt_items.extend(debt)
+        for k, v in cog.items():
+            complexity_by_file[k] = complexity_by_file.get(k, 0.0) + v
         metrics.update(c)
         fingerprints.extend(fp)
 

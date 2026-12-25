@@ -1,0 +1,55 @@
+# Analyze-only Flutter / Dart UI static analysis configuration template.
+# Copy to repository root (or Flutter package root) as `analysis_options.yaml`.
+# Pure open-source baseline: flutter_lints (BSD-3-Clause) + dart_code_linter (MIT).
+# Note: generated files (*.g.dart, *.freezed.dart, l10n) are excluded to avoid noise.
+
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - "**/*.g.dart"
+    - "**/*.freezed.dart"
+    - "**/*.mocks.dart"
+    - "**/l10n/**"
+    - "build/**"
+    - ".dart_tool/**"
+  plugins:
+    - dart_code_linter
+
+linter:
+  rules:
+    avoid_print: true
+    prefer_const_constructors: true
+    prefer_final_locals: true
+    unawaited_futures: true
+    use_build_context_synchronously: true
+
+dart_code_linter:
+  metrics:
+    cyclomatic-complexity: 20
+    number-of-parameters: 4
+    maximum-nesting-level: 5
+  metrics-exclude:
+    - "test/**"
+    - "**/*.g.dart"
+    - "**/*.freezed.dart"
+    - "**/l10n/**"
+  rules-exclude:
+    - "test/**"
+    - "**/*.g.dart"
+    - "**/*.freezed.dart"
+    - "**/l10n/**"
+  rules:
+    - avoid-dynamic
+    - avoid-passing-async-when-sync-expected
+    - avoid-redundant-async
+    - avoid-unnecessary-setstate
+    - avoid-non-null-assertion
+    - avoid-unnecessary-type-assertions
+    - avoid-unnecessary-type-casts
+    - avoid-unrelated-type-assertions
+    - avoid-unused-parameters
+    - avoid-nested-conditional-expressions
+    - no-empty-block
+    - no-equal-then-else
+    - prefer-match-file-name

@@ -1,0 +1,62 @@
+# Weekly analyze-only static audit caller template for Flutter / Dart UI repositories.
+# Copy to `.github/workflows/weekly-static-audit.yml` in the target repo.
+#
+# Before enabling:
+# 1. Non-core analyze-only weekly audit workflows track `@main` of `shipyard-kit/.github`.
+# 2. Copy `static-analysis/templates/configs/analysis_options.yaml` -> `analysis_options.yaml`
+#    (and `jscpd.yaml` -> `.jscpd.yaml` if duplication checks are enabled).
+# 3. For monorepos where `pubspec.yaml` lives in a subdirectory, set `flutter_working_directory`.
+# 4. History note: this workflow requests `fetch_days: 95` inside the reusable workflow for
+#    90-day churn hotspot ranking. NEVER pass mutation flags or push commits from this workflow.
+
+name: Weekly Static Audit (Flutter / Dart UI)
+
+on:
+  schedule:
+    # Mondays 03:00 UTC (staggered per repo to spread runner load)
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      report_week:
+        description: "Optional ISO week override (YYYY-Www)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  # Uncomment ONLY if you set `upsert_issue: true` below:
+  # issues: write
+
+concurrency:
+  group: weekly-static-audit-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    # Non-core analyze-only weekly audit workflow tracks @main of shipyard-kit/.github.
+    uses: shipyard-kit/.github/.github/workflows/reusable-static-audit.yml@main
+    with:
+      stack: flutter-dart
+      repo_label: ${{ github.repository }}
+      opengrep_rules_ref: main
+      enable_knip: false
+      enable_deadcode: false
+      enable_golangci: false
+      enable_flutter_analyze: true
+      enable_dart_code_linter: true
+      enable_jscpd: true
+      enable_depcruise: false
+      enable_opengrep: true
+      enable_sqlfluff: false
+      enable_squawk: false
+      enable_kubelinter: false
+      enable_flux_local: false
+      enable_db_readonly: false
+      flutter_version: "3.50.1"
+      flutter_working_directory: "."
+      # Fetch ~95 days of git history for 90-day churn hotspot scoring (or use full history).
+      fetch_days: 95
+      upsert_issue: false
+      issue_label: tech-debt-audit
+      report_week: ${{ inputs.report_week || '' }}

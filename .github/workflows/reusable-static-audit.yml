@@ -591,7 +591,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p .audit-out/jscpd
-          npx --yes "jscpd@${JSCPD_VERSION}" --reporters json --output .audit-out/jscpd --min-lines 10 --min-tokens 50 --ignore "**/node_modules/**,**/.next/**,**/dist/**,**/out/**,**/build/**,**/.audit-tooling/**,**/.audit-out/**,**/.audit-bin/**,**/coverage/**,**/vendor/**" .
+          npx --yes "jscpd@${JSCPD_VERSION}" --reporters json --output .audit-out/jscpd --min-lines 10 --min-tokens 50 --ignore "**/node_modules/**,**/.next/**,**/dist/**,**/out/**,**/build/**,**/.audit-tooling/**,**/.audit-out/**,**/.audit-bin/**,**/coverage/**,**/vendor/**,**/ephemeral/.plugin_symlinks/**,**/*.g.dart" .
           if [[ -f .audit-out/jscpd/jscpd-report.json ]]; then
             cp .audit-out/jscpd/jscpd-report.json .audit-out/jscpd.json
           fi

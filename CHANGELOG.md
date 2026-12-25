@@ -2,6 +2,56 @@
 
 All notable organization-level milestones for `shipyard-kit` are recorded in this file.
 
+## [v2026.12.25] - 2026-12-25
+
+**English** — Organization-level build snapshot consolidating merged outcomes from the XConnect six-chain Flagger Canary rollout, unified 3-day / 5.00 GB free & Sandbox trial enforcement, XConnect panel polish & login-screen cleanup (`v1.2.1-45`), SEO/GEO `robots.txt` & localized docs link fixes, deprecated domain cleanup, and the live PostgreSQL 17.12 → 18.7 blue/green cutover. Also adds the reusable parameterized Flagger six-chain checkpoint template (`templates/flagger/six-chain-canary-checks.yaml`).
+
+### Added & Improved (English)
+- **Six-Chain Flagger Canary Checkpoints (`shipyard-kit/knowledge#511`, `shipyard-platform/gitops#1284`, `templates/flagger/six-chain-canary-checks.yaml`)**:
+  - Published the XConnect GitOps + Flagger Canary six-chain API checkpoint whitepaper (`knowledge#511`) covering Homepage, Register, Login, Nodes, Sync, and Subscription.
+  - Added 12 secret-free, side-effect-free `pre-rollout` / `rollout` webhooks across the 4 `web-saas-prod` Canaries (`gitops#1284`) and extracted a reusable parameterized template into `templates/flagger/six-chain-canary-checks.yaml`.
+  - Also recorded on `main` (merged `2026-12-23`, omitted from the `r2` delta table): `knowledge#509` (PG 17/18/19 rolling 3-major-version support policy) and `knowledge#510` (PG17 advisory-lock postmortem, DBA audit matrix, and Batch 5/PG18 RFCs).
+- **Unified Trial Enforcement & StoreKit 2 Alignment (`billing-service#79`, `#80`, `accounts#425`, `#426`, `portal#675`, `xconnect-app#412`, `gitops#1285`, `#1286`, `#1288`, `#1289`)**:
+  - Initially shipped Apple IAP Sandbox 7-day / 5GB decimal atomic enforcement (`billing-service#79`, `accounts#425`, promoted via `gitops#1285`, `#1286`), then unified Sandbox and one-time free trials to **3 days OR 5.00 GB (decimal)** (`billing-service#80`, `accounts#426`, `portal#675`, promoted via `gitops#1288`, `#1289`).
+  - `accounts#426` incrementally exposes optional `sandboxTrial` on `GET /api/account/usage/summary` with `periodEnd` fallback (zero DB migration); `xconnect-app#412` adds macOS StoreKit 2 IAP, web registration guidance, and 3-day / 5GB quota countdown.
+- **XConnect Panel Polish & Minimal Sign-In (`portal#676`, `#678`, `xconnect-app#413`, tag `v1.2.1-45`, `gitops#1290`, `#1295`)**:
+  - `portal#676` trims `xconnect.svc.plus/panel` sidebar to 4 items (`dashboard`, `subscription`, `ldp`, `appearance`), switches branding to XConnect, fixes `3/3` progress-bar tone and free-trial subscription badge, and polishes mobile layout (`gitops#1290`).
+  - `portal#678` moves the bilingual account, non-Mainland China store region, 3-day / 5.00 GB trial, and cross-platform subscription notice onto `/panel` (`AccountUsagePolicyNotice`, promoted via `gitops#1295`).
+  - `xconnect-app#413` removes `RegistrationGuideCard` from the app sign-in screen, keeps the standalone self-hosted config import button across all 5 platforms, and bumps to `1.2.1+45` (annotated tag `v1.2.1-45`, tag object `58807d0f` → commit `c34c224c`).
+- **SEO/GEO, Localized Docs & Domain Cleanup (`portal#677`, `content-service#66`, `gitops#1287`, `#1292`, `#1293`, `playbooks#1115`)**:
+  - `portal#677` advertises `https://xworktech.com/blogs/sitemap.xml`, removes the redirecting `console.svc.plus/blogs/sitemap.xml`, and disallows `/referrals/` on product hosts (`gitops#1292`).
+  - `content-service#66` fixes localized sibling markdown link resolution (`.zh.md` / `.en.md`).
+  - `gitops#1292` / `#1293` serve `accounts` `/robots.txt` (Anthropic block) with valid FluxGate syntax and redirect selfhost docs/blogs.
+  - `gitops#1287` and `playbooks#1115` remove deprecated `ai.svc.plus` and `desktop.svc.plus` domains and static DNS records.
+- **PostgreSQL 17.12 → 18.7 Blue/Green Cutover (`postgresql#18`, `#19`, `gitops#1291`, `#1294`)**:
+  - `postgresql#18` fixes post-initdb `appdb` readiness wait in the PG 17–19 CI matrix.
+  - `gitops#1291` staged dormant PG 18.7 blue/green StatefulSet/PVC and `gitops#1294` persisted the live PG 17.12 → 18.7 cutover; `postgresql#19` archives the sanitized cutover runbook (`pg_restore --exit-on-error` 134s, 0 errors, 14/14 table row-count parity, `pg_stat_statements 1.12`, `pgcrypto 1.4`, `pgmq 1.13.2`).
+
+### 新增与改进（中文）
+- **六大核心链路 Flagger Canary 检查点（`shipyard-kit/knowledge#511`、`shipyard-platform/gitops#1284`、`templates/flagger/six-chain-canary-checks.yaml`）**：
+  - 发布 XConnect GitOps + Flagger Canary 六大核心链路 API 检查点白皮书（`knowledge#511`），覆盖主页、注册、登录、节点、同步与订阅。
+  - 在 `web-saas-prod` 全部 4 个 Canary 清单中落地 12 个免密钥、无副作用 `pre-rollout` / `rollout` Webhook（`gitops#1284`），并沉淀可参数化复用模板 `templates/flagger/six-chain-canary-checks.yaml`。
+  - 同步补录已合入 `main` 但未列入 `r2` 增量表的 `knowledge#509`（PG 17/18/19 滚动三大版本支持策略，合入于 `2026-12-23`）与 `knowledge#510`（PG17 锁等待复盘、DBA 审计矩阵与 Batch 5/PG18 RFC，合入于 `2026-12-23`）。
+- **统一试用期规则与 StoreKit 2 对齐（`billing-service#79`、`#80`、`accounts#425`、`#426`、`portal#675`、`xconnect-app#412`、`gitops#1285`、`#1286`、`#1288`、`#1289`）**：
+  - 先落地 Apple IAP Sandbox 7 天 / 5GB（十进制）原子计量与停用（`billing-service#79`、`accounts#425`，经 `gitops#1285`、`#1286` 晋级），随后将 Sandbox 与一次性免费试用统一收敛为 **3 天 OR 5.00 GB（十进制）**（`billing-service#80`、`accounts#426`、`portal#675`，经 `gitops#1288`、`#1289` 晋级）。
+  - `accounts#426` 在 `GET /api/account/usage/summary` 增量透出可选字段 `sandboxTrial` 并兜底 `periodEnd`（零数据库迁移）；`xconnect-app#412` 补齐 macOS StoreKit 2 内购、Web 注册引导与 3 天 / 5GB 配额倒计时。
+- **XConnect 用户中心精简与极简登录页（`portal#676`、`#678`、`xconnect-app#413`、标签 `v1.2.1-45`、`gitops#1290`、`#1295`）**：
+  - `portal#676` 将 `xconnect.svc.plus/panel` 侧边栏精简为 4 项（`dashboard`、`subscription`、`ldp`、`appearance`），切换 XConnect 品牌标识，修复 `3/3` 进度条颜色与免费试用徽章，并优化移动端布局（`gitops#1290`）。
+  - `portal#678` 将中英双语账号说明、非中国大陆区商店提示、3 天 / 5.00 GB 试用规则与五端订阅同步说明迁入 `/panel`（`AccountUsagePolicyNotice`，经 `gitops#1295` 晋级）。
+  - `xconnect-app#413` 移除 App 登录页 `RegistrationGuideCard`，在五端保留独立自建配置导入按钮，并升级至 `1.2.1+45`（附注标签 `v1.2.1-45`，标签对象 `58807d0f` → 提交 `c34c224c`）。
+- **SEO/GEO、双语文档链接与废弃域名清理（`portal#677`、`content-service#66`、`gitops#1287`、`#1292`、`#1293`、`playbooks#1115`）**：
+  - `portal#677` 在 `xworktech.com` 声明 `blogs/sitemap.xml`、移除发生 `308` 重定向的 `console.svc.plus/blogs/sitemap.xml`，并在产品域名 `Disallow: /referrals/`（`gitops#1292`）。
+  - `content-service#66` 修复 `.zh.md` / `.en.md` 同级双语 Markdown 链接解析。
+  - `gitops#1292` / `#1293` 使用合法 FluxGate 语法提供 `accounts` `/robots.txt`（拦截 Anthropic 爬虫）并配置 selfhost docs/blogs 重定向。
+  - `gitops#1287` 与 `playbooks#1115` 移除已废弃的 `ai.svc.plus` 与 `desktop.svc.plus` 域名及静态 DNS 记录。
+- **PostgreSQL 17.12 → 18.7 蓝绿切换（`postgresql#18`、`#19`、`gitops#1291`、`#1294`）**：
+  - `postgresql#18` 修复 PG 17–19 CI 矩阵中 `initdb` 后等待 `appdb` 就绪的问题。
+  - `gitops#1291` 预置休眠 PG 18.7 蓝绿 StatefulSet/PVC，`gitops#1294` 固化线上 PG 17.12 → 18.7 切换；`postgresql#19` 归档脱敏版蓝绿切换手册（`pg_restore --exit-on-error` 134s、0 报错、14/14 表行数一致，`pg_stat_statements 1.12`、`pgcrypto 1.4`、`pgmq 1.13.2`）。
+
+### Scope Note / 范围说明
+- Snapshot `v2026.12.25` is prepared solely for `shipyard-kit/.github` as the organization-level build snapshot manifest (business repos are **not** re-tagged). Tagging and publishing are deferred until review/merge. / 快照 `v2026.12.25` 仅针对 `shipyard-kit/.github` 作为组织级构建快照清单（不批量重打业务仓库标签）；打标与发布待评审合并后执行。
+- See [docs/releases/v2026.12.25.md](docs/releases/v2026.12.25.md) for the bilingual full snapshot, exact 14-active-repo + companion SHA matrix, delta PR table, and next steps. / 完整中英双语快照、14 个活跃仓库与关联仓精确 SHA 矩阵、增量 PR 表及后续规划见 [docs/releases/v2026.12.25.md](docs/releases/v2026.12.25.md)。
+
 ## [v2026.12.24-core-r2] - 2026-12-24
 
 **English** — Organization-level build snapshot consolidating merged outcomes from static-analysis/DBA governance (`9b2415dd`), PG17.12 performance & Canary promotion (`34c43cf4`), and the ecosystem content-asset milestone (`879c0926`).

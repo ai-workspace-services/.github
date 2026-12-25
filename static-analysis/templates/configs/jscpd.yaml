@@ -40,6 +40,11 @@ ignore:
   - "**/.contentlayer/**"
   - "**/dist/**"
   - "**/build/**"
+  - "**/.dart_tool/**"
+  - "**/.symlinks/**"
+  - "**/Pods/**"
+  - "**/*.g.dart"
+  - "**/*.freezed.dart"
   - "**/coverage/**"
   - "**/.audit-reports/**"
 

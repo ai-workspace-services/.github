@@ -4,12 +4,18 @@ name: Reusable Mode A Cloud Run Canary Offload
 #
 # Architecture & Guardrails:
 # - Image mirroring is unified under `shipyard-kit/distribution`
-#   (default registry: `asia-northeast1-docker.pkg.dev/xworktech/serverless`).
+#   (default registry: `asia-northeast1-docker.pkg.dev/xworktech-canary/serverless`).
 # - Enforces immutable source refs (rejects `:latest`), `ttl_minutes` strictly in 15..60
 #   (default 30), and GCP-compliant labels (`managed-by=canary-offloader`,
 #   `canary-mode=mode-a`, `ttl-minutes=<N>`, Unix-epoch `ttl-expires-at=<epoch>`).
 # - Defaults to `dry_run: true` so callers can validate wiring safely before binding
 #   GCP Workload Identity Federation (WIF) secrets.
+# - Cloud Run probe caveat (verified 2026-12-25): Google Cloud Run reserves `/healthz`
+#   at its front-end edge (returns Google 404). Prefer `/api/ping` (and `/readyz` when
+#   connected to a live read-only DB; standby returns 503 fail-closed).
+# - Managed standby DSN caveat (verified 2026-12-25): `dbruntime.ConnectionIdentity`
+#   uses `pgx.ParseConfig`; standby test DSNs must explicitly append `?sslmode=disable`
+#   so pgx does not synthesize implicit TLS fallback hosts.
 # - Probes MUST remain secret-free and side-effect-free (aligned with
 #   `templates/flagger/six-chain-canary-checks.yaml`).
 # - Zero hardcoded secrets, zero long-lived SA keys, and zero legacy org references.
@@ -29,7 +35,7 @@ on:
         description: "Target GCP Artifact Registry repository prefix"
         required: false
         type: string
-        default: "asia-northeast1-docker.pkg.dev/xworktech/serverless"
+        default: "asia-northeast1-docker.pkg.dev/xworktech-canary/serverless"
       target_tag:
         description: "Optional target tag override in Artifact Registry (defaults to source tag or short digest)"
         required: false
@@ -39,7 +45,7 @@ on:
         description: "Target GCP project ID hosting Cloud Run canary services"
         required: false
         type: string
-        default: "xworktech"
+        default: "xworktech-canary"
       gcp_region:
         description: "Target GCP region for Cloud Run canary services"
         required: false
@@ -97,11 +103,12 @@ on:
         default: 0
       probe_paths_json:
         description: >-
-          JSON array of secret-free six-chain HTTP probes:
-          [{"method":"GET","path":"/readyz","expect_status":200,"expect_body_contains":""}]
+          JSON array of secret-free six-chain HTTP probes (avoid `/healthz` — reserved by
+          Google Cloud Run edge; prefer `/api/ping`, and `/readyz` when connected to a live DB):
+          [{"method":"GET","path":"/api/ping","expect_status":200,"expect_body_contains":""}]
         required: false
         type: string
-        default: '[{"method":"GET","path":"/readyz","expect_status":200},{"method":"GET","path":"/api/ping","expect_status":200}]'
+        default: '[{"method":"GET","path":"/api/ping","expect_status":200}]'
       probe_timeout_seconds:
         description: "Per-probe HTTP timeout in seconds"
         required: false

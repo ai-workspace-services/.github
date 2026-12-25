@@ -1,0 +1,403 @@
+# Reusable Flagger Canary Six-Chain Checkpoint Template
+# 可复用 Flagger Canary 六大核心链路检查点模板
+#
+# Derived from / 依据来源:
+#   - Whitepaper: https://github.com/shipyard-kit/knowledge/pull/511
+#     (docs/reference/xconnect-docs/runbooks/2026-12-24-xconnect-gitops-flagger-canary-api-checkpoints.zh.md)
+#   - Reference manifests: https://github.com/shipyard-platform/gitops/pull/1284
+#     (services/prod-k3s-v6/web-saas-prod/canary-*.yaml)
+#
+# Security boundary / 安全边界:
+#   - Flagger pre-rollout and rollout webhooks MUST stay secret-free and side-effect-free
+#     (only public read-only 200 or fail-closed unauthenticated 400/401 probes).
+#   - Do NOT put write operations, long-lived tokens, test credentials, or secret paths in webhooks.
+#   - Authenticated end-to-end checks belong exclusively in postPromotionSmoke (manual/CI runner).
+
+schemaVersion: "1.0"
+kind: FlaggerSixChainCanaryTemplate
+metadata:
+  name: web-saas-six-chain-canary-checks
+  description: >-
+    Parameterized Flagger Canary webhook template covering the 6 core SaaS chains:
+    Homepage, Register, Login, Nodes, Sync, and Subscription.
+  sourceRefs:
+    whitepaper: "shipyard-kit/knowledge#511"
+    referenceManifests: "shipyard-platform/gitops#1284"
+
+# Recommended Flagger spec.analysis defaults matching production validation.
+# 与现网验证一致的 Flagger spec.analysis 默认参数。
+defaults:
+  provider: traefik
+  progressDeadlineSeconds: 300
+  interval: 15s
+  threshold: 5
+  maxWeight: 50
+  stepWeight: 10
+  webhookType: bash
+  defaultTimeout: 15s
+  syncSubscriptionTimeout: 20s
+
+# Substitute these placeholders before embedding webhooks into a Canary manifest.
+# 嵌入具体 Canary 清单前，请替换以下占位符（无默认硬编码凭据）。
+parameters:
+  NAMESPACE:
+    description: Target Kubernetes namespace hosting services and flagger-loadtester.
+    example: web-saas-prod
+  LOADTESTER_URL:
+    description: In-cluster Flagger loadtester HTTP endpoint.
+    example: "http://flagger-loadtester.${NAMESPACE}/"
+  CONSOLE_CANARY_URL:
+    description: Internal base URL for portal/console canary Service.
+    example: "http://web-saas-console-canary.${NAMESPACE}"
+  ACCOUNTS_CANARY_URL:
+    description: Internal base URL for accounts canary Service.
+    example: "http://web-saas-accounts-canary.${NAMESPACE}"
+  BILLING_CANARY_URL:
+    description: Internal base URL for billing-service canary Service.
+    example: "http://web-saas-billing-canary.${NAMESPACE}"
+  CONTROLLER_CANARY_URL:
+    description: Internal base URL for xconnect-controller canary Service.
+    example: "http://web-saas-xconnect-controller-canary.${NAMESPACE}"
+
+# Canonical 6-chain coverage map (pre-rollout vs rollout vs post-promotion).
+# 六大核心链路检查点映射（区分 accounts 与 console BFF 会话语义）。
+chains:
+  homepage:
+    label: "1. Homepage & Health Probes / 主页与健康探针"
+    checks:
+      - service: console
+        method: GET
+        path: /
+        expectStatus: 200
+        tier: pre-rollout
+      - service: console
+        method: GET
+        path: /api/ping
+        expectStatus: 200
+        expectBodyContains: '"status":"ok"'
+        tier: pre-rollout+rollout
+      - service: accounts
+        method: GET
+        path: /healthz
+        expectStatus: 200
+        tier: pre-rollout
+      - service: accounts
+        method: GET
+        path: /api/ping
+        expectStatus: 200
+        expectBodyContains: '"status":"ok"'
+        tier: pre-rollout+rollout
+      - service: billing
+        method: GET
+        path: /readyz
+        expectStatus: 200
+        expectBodyContains: '"status":"ready"'
+        tier: pre-rollout+rollout
+      - service: billing
+        method: GET
+        path: /api/ping
+        expectStatus: 200
+        expectBodyContains: '"commit"'
+        tier: pre-rollout+rollout
+      - service: xconnect-controller
+        method: GET
+        path: /healthz
+        expectStatus: 200
+        tier: pre-rollout
+      - service: xconnect-controller
+        method: GET
+        path: /readyz
+        expectStatus: 200
+        expectBodyContains: '"status":"ready"'
+        tier: pre-rollout+rollout
+
+  register:
+    label: "2. Register / 注册"
+    checks:
+      - service: console
+        method: GET
+        path: /register
+        expectStatus: 200
+        tier: pre-rollout
+      - service: console
+        method: GET
+        path: /register/complete
+        expectStatus: 200
+        tier: pre-rollout
+      - service: accounts
+        method: GET
+        path: /api/auth/registration-policy
+        expectStatus: 200
+        expectBodyContains: '"mode"'
+        tier: pre-rollout
+
+  login:
+    label: "3. Login & Session / 登录与会话"
+    notes: >-
+      accounts direct GET /api/auth/session returns 401 when unauthenticated;
+      console BFF GET /api/auth/session returns 200 with "user":null.
+    checks:
+      - service: console
+        method: GET
+        path: /login
+        expectStatus: 200
+        tier: pre-rollout
+      - service: console
+        method: GET
+        path: /api/auth/session
+        expectStatus: 200
+        expectBodyContains: '"user":null'
+        tier: pre-rollout
+      - service: accounts
+        method: POST
+        path: /api/auth/login
+        body: "{}"
+        expectStatus: 400
+        tier: pre-rollout
+      - service: accounts
+        method: GET
+        path: /api/auth/session
+        expectStatus: 401
+        tier: pre-rollout
+
+  nodes:
+    label: "4. Nodes / 节点"
+    checks:
+      - service: xconnect-controller
+        method: GET
+        path: /api/agent-server/v1/nodes
+        expectStatus: 401
+        tier: pre-rollout+rollout
+
+  sync:
+    label: "5. Sync / 同步"
+    checks:
+      - service: accounts
+        method: POST
+        path: /api/account/apple/sync
+        body: "{}"
+        expectStatus: 401
+        tier: pre-rollout
+      - service: accounts
+        method: GET
+        path: /api/auth/sync/config
+        expectStatus: 401
+        tier: pre-rollout
+      - service: accounts
+        method: GET
+        path: /api/auth/sync/subscription
+        expectStatus: 401
+        tier: pre-rollout
+      - service: xconnect-controller
+        method: GET
+        path: /api/auth/sync/config
+        expectStatus: 401
+        tier: pre-rollout
+      - service: xconnect-controller
+        method: GET
+        path: /api/auth/sync/subscription
+        expectStatus: 401
+        tier: pre-rollout
+
+  subscription:
+    label: "6. Subscription & Billing / 订阅与计费"
+    checks:
+      - service: accounts
+        method: GET
+        path: /api/billing/plans
+        expectStatus: 200
+        expectBodyContains: '"plans"'
+        tier: pre-rollout
+      - service: accounts
+        method: GET
+        path: /api/account/apple/catalog
+        expectStatus: 401
+        tier: pre-rollout
+      - service: accounts
+        method: POST
+        path: /api/billing/apple/notifications
+        body: "{}"
+        expectStatus: 400
+        tier: pre-rollout
+      - service: accounts
+        method: GET
+        path: /api/auth/subscriptions
+        expectStatus: 401
+        tier: pre-rollout
+      - service: accounts
+        method: GET
+        path: /api/account/usage/summary
+        expectStatus: 401
+        tier: pre-rollout
+      - service: accounts
+        method: GET
+        path: /api/account/policy
+        expectStatus: 401
+        tier: pre-rollout
+      - service: accounts
+        method: GET
+        path: /api/account/service-readiness
+        expectStatus: 401
+        tier: pre-rollout
+
+# Ready-to-embed Flagger spec.analysis.webhooks entries (12 webhooks across 4 Canaries).
+# 可直接嵌入各服务 Canary spec.analysis.webhooks（共 4 个 Canary、12 个 Webhook）。
+webhooks:
+  console:
+    - name: console-home-auth-pages-probe
+      type: pre-rollout
+      url: "${LOADTESTER_URL}"
+      timeout: 15s
+      metadata:
+        type: bash
+        cmd: >-
+          test "$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' ${CONSOLE_CANARY_URL}/)" = 200 &&
+          test "$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' ${CONSOLE_CANARY_URL}/login)" = 200 &&
+          test "$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' ${CONSOLE_CANARY_URL}/register)" = 200 &&
+          test "$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' ${CONSOLE_CANARY_URL}/register/complete)" = 200
+    - name: console-pre-rollout-probe
+      type: pre-rollout
+      url: "${LOADTESTER_URL}"
+      timeout: 15s
+      metadata:
+        type: bash
+        cmd: >-
+          curl -fsS --max-time 3 ${CONSOLE_CANARY_URL}/api/ping | grep -q '"status":"ok"' &&
+          curl -fsS --max-time 3 ${CONSOLE_CANARY_URL}/api/auth/session | grep -q '"user":null'
+    - name: console-rollout-probe
+      type: rollout
+      url: "${LOADTESTER_URL}"
+      timeout: 15s
+      metadata:
+        type: bash
+        cmd: >-
+          curl -fsS --max-time 5 ${CONSOLE_CANARY_URL}/api/ping | grep -q '"status":"ok"'
+
+  accounts:
+    - name: accounts-pre-rollout-probe
+      type: pre-rollout
+      url: "${LOADTESTER_URL}"
+      timeout: 15s
+      metadata:
+        type: bash
+        cmd: >-
+          test "$(curl -sS --max-time 2 -o /dev/null -w '%{http_code}' ${ACCOUNTS_CANARY_URL}/healthz)" = 200 &&
+          curl -fsS --max-time 3 ${ACCOUNTS_CANARY_URL}/api/ping | grep -q '"status":"ok"' &&
+          test "$(curl -sS --max-time 2 -o /dev/null -w '%{http_code}' ${ACCOUNTS_CANARY_URL}/api/account/apple/catalog)" = 401 &&
+          test "$(curl -sS --max-time 2 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{}' ${ACCOUNTS_CANARY_URL}/api/account/apple/sync)" = 401 &&
+          test "$(curl -sS --max-time 2 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{}' ${ACCOUNTS_CANARY_URL}/api/billing/apple/notifications)" = 400
+    - name: accounts-auth-register-probe
+      type: pre-rollout
+      url: "${LOADTESTER_URL}"
+      timeout: 15s
+      metadata:
+        type: bash
+        cmd: >-
+          curl -fsS --max-time 3 ${ACCOUNTS_CANARY_URL}/api/auth/registration-policy | grep -q '"mode"' &&
+          test "$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' ${ACCOUNTS_CANARY_URL}/api/auth/login)" = 400 &&
+          test "$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' ${ACCOUNTS_CANARY_URL}/api/auth/session)" = 401
+    - name: accounts-sync-subscription-probe
+      type: pre-rollout
+      url: "${LOADTESTER_URL}"
+      timeout: 20s
+      metadata:
+        type: bash
+        cmd: >-
+          curl -fsS --max-time 3 ${ACCOUNTS_CANARY_URL}/api/billing/plans | grep -q '"plans"' &&
+          test "$(curl -sS --max-time 2 -o /dev/null -w '%{http_code}' ${ACCOUNTS_CANARY_URL}/api/auth/subscriptions)" = 401 &&
+          test "$(curl -sS --max-time 2 -o /dev/null -w '%{http_code}' ${ACCOUNTS_CANARY_URL}/api/account/usage/summary)" = 401 &&
+          test "$(curl -sS --max-time 2 -o /dev/null -w '%{http_code}' ${ACCOUNTS_CANARY_URL}/api/account/policy)" = 401 &&
+          test "$(curl -sS --max-time 2 -o /dev/null -w '%{http_code}' ${ACCOUNTS_CANARY_URL}/api/account/service-readiness)" = 401 &&
+          test "$(curl -sS --max-time 2 -o /dev/null -w '%{http_code}' ${ACCOUNTS_CANARY_URL}/api/auth/sync/config)" = 401 &&
+          test "$(curl -sS --max-time 2 -o /dev/null -w '%{http_code}' ${ACCOUNTS_CANARY_URL}/api/auth/sync/subscription)" = 401
+    - name: accounts-rollout-probe
+      type: rollout
+      url: "${LOADTESTER_URL}"
+      timeout: 15s
+      metadata:
+        type: bash
+        cmd: >-
+          curl -fsS --max-time 5 ${ACCOUNTS_CANARY_URL}/api/ping | grep -q '"status":"ok"'
+
+  billing:
+    - name: billing-pre-rollout-probe
+      type: pre-rollout
+      url: "${LOADTESTER_URL}"
+      timeout: 15s
+      metadata:
+        type: bash
+        cmd: >-
+          curl -fsS --max-time 5 ${BILLING_CANARY_URL}/readyz | grep -q '"status":"ready"' &&
+          curl -fsS --max-time 5 ${BILLING_CANARY_URL}/api/ping | grep -q '"commit"'
+    - name: billing-rollout-probe
+      type: rollout
+      url: "${LOADTESTER_URL}"
+      timeout: 15s
+      metadata:
+        type: bash
+        cmd: >-
+          curl -fsS --max-time 5 ${BILLING_CANARY_URL}/readyz | grep -q '"status":"ready"' &&
+          curl -fsS --max-time 5 ${BILLING_CANARY_URL}/api/ping | grep -q '"commit"'
+
+  xconnectController:
+    - name: xconnect-controller-pre-rollout-probe
+      type: pre-rollout
+      url: "${LOADTESTER_URL}"
+      timeout: 15s
+      metadata:
+        type: bash
+        cmd: >-
+          test "$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' ${CONTROLLER_CANARY_URL}/healthz)" = 200 &&
+          curl -fsS --max-time 4 ${CONTROLLER_CANARY_URL}/readyz | grep -q '"status":"ready"' &&
+          test "$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' ${CONTROLLER_CANARY_URL}/api/agent-server/v1/nodes)" = 401
+    - name: xconnect-controller-sync-probe
+      type: pre-rollout
+      url: "${LOADTESTER_URL}"
+      timeout: 15s
+      metadata:
+        type: bash
+        cmd: >-
+          test "$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' ${CONTROLLER_CANARY_URL}/api/auth/sync/config)" = 401 &&
+          test "$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' ${CONTROLLER_CANARY_URL}/api/auth/sync/subscription)" = 401
+    - name: xconnect-controller-rollout-probe
+      type: rollout
+      url: "${LOADTESTER_URL}"
+      timeout: 15s
+      metadata:
+        type: bash
+        cmd: >-
+          curl -fsS --max-time 5 ${CONTROLLER_CANARY_URL}/readyz >/dev/null &&
+          test "$(curl -sS --max-time 4 -o /dev/null -w '%{http_code}' ${CONTROLLER_CANARY_URL}/api/agent-server/v1/nodes)" = 401
+
+# Post-promotion authenticated smoke checks (run externally AFTER Canary reaches Succeeded).
+# 晋级后认证冒烟清单（严禁放入 Flagger Webhook，需使用受控沙盒/测试凭据执行）。
+postPromotionSmoke:
+  guardrails:
+    - "Run only after Canary status reaches Succeeded."
+    - "Do NOT trigger flux reconcile helmrelease while a Canary is Progressing (weight > 0)."
+    - "Supply test credentials at runtime via secret manager; never commit tokens to Git."
+  endpoints:
+    register:
+      - "POST /api/auth/register/send"
+      - "POST /api/auth/register/verify"
+      - "POST /api/auth/register (clean up test account afterward)"
+    loginAndSession:
+      - "POST /api/auth/login (verify session issuance; regression guard for advisory-lock pileup)"
+      - "POST /api/auth/mfa/verify"
+      - "POST /api/auth/token/exchange"
+      - "POST /api/auth/token/refresh"
+      - "DELETE /api/auth/session"
+    nodes:
+      - "GET /api/agent-server/v1/nodes (authenticated 200)"
+      - "GET /api/agent-server/v1/regional-pools (authenticated 200)"
+      - "GET /api/agent-server/v1/status"
+    sync:
+      - "GET /api/auth/sync/config (authenticated 200)"
+      - "GET /api/auth/sync/subscription (authenticated 200)"
+      - "GET /api/agent-server/v1/subscription (authenticated 200)"
+    subscriptionAndLatency:
+      - "GET /api/auth/subscriptions (authenticated 200)"
+      - "GET /api/account/policy (guard against 502 cascade)"
+      - "GET /api/account/service-readiness (guard against 502 cascade)"
+      - "GET /api/account/usage/summary (verify cold & cached latency, guard against 504)"
+      - "POST /api/billing/stripe/webhook (verify invalid signature rejection)"

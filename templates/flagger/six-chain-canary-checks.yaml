@@ -39,6 +39,18 @@ defaults:
 
 # Substitute these placeholders before embedding webhooks into a Canary manifest.
 # 嵌入具体 Canary 清单前，请替换以下占位符（无默认硬编码凭据）。
+#
+# Mode A (Phase 1) Elastic Cloud Run Canary Offload usage note / 弹性 Cloud Run 卸载说明:
+#   When running off-cluster pre-promotion validation via `.github/workflows/reusable-canary-offload.yml`,
+#   substitute the corresponding `*_CANARY_URL` placeholder with the ephemeral Cloud Run URL:
+#     - CONSOLE_CANARY_URL    -> https://canary-console-<shortid>-<hash>.a.run.app
+#     - ACCOUNTS_CANARY_URL   -> https://canary-accounts-<shortid>-<hash>.a.run.app
+#     - BILLING_CANARY_URL    -> https://canary-billing-service-<shortid>-<hash>.a.run.app
+#     - CONTROLLER_CANARY_URL -> https://canary-xconnect-controller-<shortid>-<hash>.a.run.app
+#   All probes remain secret-free and side-effect-free; authenticated checks stay in postPromotionSmoke.
+#   Ephemeral services carry `managed-by=canary-offloader`, `ttl-minutes` (15-60), and Unix-epoch
+#   `ttl-expires-at` labels, swept by the `*/15` orphan fallback reaper (`90m` hard ceiling) in
+#   `static-analysis/templates/workflows/canary-offload-reaper.yml`.
 parameters:
   NAMESPACE:
     description: Target Kubernetes namespace hosting services and flagger-loadtester.

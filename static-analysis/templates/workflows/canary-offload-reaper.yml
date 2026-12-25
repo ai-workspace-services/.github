@@ -1,0 +1,195 @@
+# Mode A Elastic Cloud Run Canary Orphan Fallback Reaper Workflow Template.
+# Copy to `.github/workflows/canary-offload-reaper.yml` in the orchestrating repository.
+#
+# Safety guarantees:
+# - Default-safe `dry_run: true` for manual dispatches AND scheduled runs until
+#   `vars.ENABLE_CANARY_OFFLOAD_REAPER_APPLY == 'true'` is explicitly configured.
+# - Scans ONLY Cloud Run services in the target project/region carrying BOTH:
+#   1. label `managed-by=canary-offloader`
+#   2. service name prefix `canary-`
+# - Deletes ONLY when:
+#   - `ttl-expires-at` is a valid Unix-epoch integer AND `now_epoch >= ttl-expires-at`, OR
+#   - `ttl-expires-at` is missing/invalid AND `createTime + hard_ceiling_minutes (90m) < now`.
+# - Hard ceiling default: `90` minutes (handles crashed runs or malformed TTL labels).
+# - Pairs with `.github/workflows/reusable-canary-offload.yml` and service-level
+#   reapers (e.g. `shipyard-kit/billing-service` `scripts/cloudrun-canary-ttl-reaper.py`).
+# - Uses verified 40-hex SHA-pinned actions matching `.github/workflows/` in this repo.
+# - Zero hardcoded secrets or long-lived service account keys (WIF only).
+
+name: Canary Offload TTL Orphan Reaper
+
+on:
+  schedule:
+    # Every 15 minutes fallback sweep for expired or orphaned Mode A canary services.
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Plan-only mode (true by default; set false only to delete expired canary-* services)"
+        required: false
+        type: boolean
+        default: true
+      gcp_project_id:
+        description: "Target GCP project ID"
+        required: false
+        type: string
+        default: "xworktech"
+      gcp_region:
+        description: "Target GCP region"
+        required: false
+        type: string
+        default: "asia-northeast1"
+      hard_ceiling_minutes:
+        description: "Hard ceiling age in minutes when ttl-expires-at is missing or invalid (default 90)"
+        required: false
+        type: string
+        default: "90"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: canary-offload-reaper-${{ github.repository }}-${{ inputs.gcp_region || 'asia-northeast1' }}
+  cancel-in-progress: false
+
+jobs:
+  reap:
+    name: Reap Expired Mode A Cloud Run Canaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Determine effective dry-run mode
+        id: mode
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          SCHEDULE_APPLY_FLAG: ${{ vars.ENABLE_CANARY_OFFLOAD_REAPER_APPLY }}
+          GCP_PROJECT_ID: ${{ inputs.gcp_project_id || 'xworktech' }}
+          GCP_REGION: ${{ inputs.gcp_region || 'asia-northeast1' }}
+          HARD_CEILING_MINUTES: ${{ inputs.hard_ceiling_minutes || '90' }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$HARD_CEILING_MINUTES" =~ ^[0-9]+$ ]]; then
+            echo "ERROR: hard_ceiling_minutes must be a positive integer" >&2
+            exit 2
+          fi
+          DRY_RUN="true"
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$INPUT_DRY_RUN" == "false" ]]; then
+            DRY_RUN="false"
+          elif [[ "$EVENT_NAME" == "schedule" && "$SCHEDULE_APPLY_FLAG" == "true" ]]; then
+            DRY_RUN="false"
+          fi
+          echo "dry_run=${DRY_RUN}" >> "$GITHUB_OUTPUT"
+          echo "gcp_project_id=${GCP_PROJECT_ID}" >> "$GITHUB_OUTPUT"
+          echo "gcp_region=${GCP_REGION}" >> "$GITHUB_OUTPUT"
+          echo "hard_ceiling_minutes=${HARD_CEILING_MINUTES}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Authenticate to GCP via Workload Identity Federation (apply mode only)
+        if: ${{ steps.mode.outputs.dry_run == 'false' }}
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_CANARY_REAPER_SA }}
+
+      - name: Set up gcloud CLI (apply mode only)
+        if: ${{ steps.mode.outputs.dry_run == 'false' }}
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2
+
+      - name: Scan and reap expired canary-* services
+        env:
+          DRY_RUN: ${{ steps.mode.outputs.dry_run }}
+          GCP_PROJECT_ID: ${{ steps.mode.outputs.gcp_project_id }}
+          GCP_REGION: ${{ steps.mode.outputs.gcp_region }}
+          HARD_CEILING_MINUTES: ${{ steps.mode.outputs.hard_ceiling_minutes }}
+        run: |
+          set -euo pipefail
+          if [[ "$DRY_RUN" == "true" ]]; then
+            {
+              echo "### Canary Offload Orphan Reaper (dry-run)"
+              echo "- Schedule: \`*/15 * * * *\`"
+              echo "- Target: \`${GCP_PROJECT_ID}\` / \`${GCP_REGION}\`"
+              echo "- Filter: label \`managed-by=canary-offloader\` AND name prefix \`canary-\`"
+              echo "- Expiry policy: \`now_epoch >= ttl-expires-at\` OR missing/invalid label AND \`createTime + ${HARD_CEILING_MINUTES}m < now\`"
+              echo "- Planned command: \`gcloud run services list --project=${GCP_PROJECT_ID} --region=${GCP_REGION} --format=json\`"
+              echo "- Set \`dry_run=false\` (dispatch) or repo var \`ENABLE_CANARY_OFFLOAD_REAPER_APPLY=true\` (schedule) after binding WIF secrets."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          gcloud run services list \
+            --project="$GCP_PROJECT_ID" \
+            --region="$GCP_REGION" \
+            --format=json > /tmp/cloudrun-services.json
+
+          python3 - <<'PY'
+          import datetime
+          import json
+          import os
+          import subprocess
+
+          project = os.environ["GCP_PROJECT_ID"]
+          region = os.environ["GCP_REGION"]
+          hard_ceiling_s = int(os.environ["HARD_CEILING_MINUTES"]) * 60
+          now_epoch = int(datetime.datetime.now(datetime.timezone.utc).timestamp())
+
+          with open("/tmp/cloudrun-services.json", encoding="utf-8") as fh:
+              services = json.load(fh)
+
+          deleted = []
+          kept = []
+          for svc in services:
+              meta = svc.get("metadata") or {}
+              name = str(meta.get("name") or "")
+              labels = meta.get("labels") or {}
+
+              # Strict safety guards: never touch non-canary or unlabeled services.
+              if labels.get("managed-by") != "canary-offloader":
+                  continue
+              if not name.startswith("canary-"):
+                  continue
+
+              expires_raw = str(labels.get("ttl-expires-at") or "").strip()
+              reason = ""
+              if expires_raw.isdigit():
+                  if now_epoch >= int(expires_raw):
+                      reason = f"expired ttl-expires-at={expires_raw}"
+              else:
+                  created_raw = str(meta.get("creationTimestamp") or meta.get("createTime") or "").strip()
+                  if created_raw:
+                      created_ts = int(
+                          datetime.datetime.fromisoformat(created_raw.replace("Z", "+00:00")).timestamp()
+                      )
+                      if created_ts + hard_ceiling_s < now_epoch:
+                          reason = f"missing/invalid ttl-expires-at and exceeded {hard_ceiling_s // 60}m hard ceiling"
+
+              if reason:
+                  print(f"[reap] deleting {name} ({reason})")
+                  subprocess.run(
+                      [
+                          "gcloud", "run", "services", "delete", name,
+                          f"--project={project}",
+                          f"--region={region}",
+                          "--quiet",
+                      ],
+                      check=True,
+                  )
+                  deleted.append((name, reason))
+              else:
+                  kept.append(name)
+
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+              fh.write("### Canary Offload Orphan Reaper (apply)\n")
+              fh.write(f"- Project/Region: `{project}` / `{region}`\n")
+              fh.write(f"- Deleted: `{len(deleted)}`\n")
+              for name, reason in deleted:
+                  fh.write(f"  - `{name}` ({reason})\n")
+              fh.write(f"- Kept active managed canaries: `{len(kept)}`\n")
+          PY

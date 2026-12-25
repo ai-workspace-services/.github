@@ -6,6 +6,7 @@
 
 | 阅读目的 | 文档 |
 | --- | --- |
+| 下一版目标架构路线图与跨仓实施 TODO（Core + Edge 去厂商绑定 / Fluxgate API Gateway / Core API v1 MCP 双暴露 / 五种弹性拓扑） | [Shipyard 下一版规划路线图与跨仓实施 TODO 清单](roadmap/next-version-core-edge-fluxgate-mcp-todo.md) |
 | 统一部署与迁移流程 | [Selfhost 控制面部署与核心数据迁移](control-plane-deployment-and-migration.zh.md) |
 | 统一流程 → 基线 → 逐轮回执 → 复盘 → 固定源码 case → 重验 | [V2→V5 双向证据索引](https://github.com/ai-workspace-services/knowledge/blob/main/content/02-iac-devops/cloud-infrastructure-devsecops-baseline/records/generation-deployment-evidence-index-20261025.zh.md)；历史字段缺失与新旧采样分别标注 |
 | V2 部署及 V1→V2 历史交接 | [V2 初始部署](prod-v2-deployment.md)、[V1→V2 升级与切换](prod-v2-upgrade-cutover-20261016.md)、[V2 升级恢复](prod-v2-upgrade-recovery-20261018.md) |

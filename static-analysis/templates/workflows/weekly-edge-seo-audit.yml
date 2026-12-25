@@ -1,0 +1,82 @@
+# Weekly read-only Edge / SEO / GEO & AI-Bot governance audit workflow template.
+# Copy to `.github/workflows/weekly-edge-seo-audit.yml` in the orchestrating repository.
+#
+# Safety guarantees:
+# - Strictly read-only (`permissions: contents: read` only).
+# - NEVER mutates Cloudflare Dashboard, DNS records, WAF rules, or live Workers.
+# - Uses verified 40-hex SHA-pinned actions matching `.github/workflows/` in this repo.
+
+name: Weekly Edge SEO & AI-Bot Audit
+
+on:
+  schedule:
+    # Mondays 03:30 UTC (staggered 30m after weekly surface audit)
+    - cron: "30 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      timeout_seconds:
+        description: "Per-request HTTP timeout in seconds"
+        required: false
+        type: string
+        default: "10"
+      fail_on:
+        description: "Exit code policy (fail, warn, or never)"
+        required: false
+        type: choice
+        default: "fail"
+        options:
+          - fail
+          - warn
+          - never
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly-edge-seo-audit-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Probe Edge SEO & AI-Bot Policy (read-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Run read-only edge SEO & AI-bot audit
+        env:
+          AUDIT_TIMEOUT_SECONDS: ${{ inputs.timeout_seconds || '10' }}
+          AUDIT_FAIL_ON: ${{ inputs.fail_on || 'fail' }}
+        run: |
+          mkdir -p reports
+          python3 static-analysis/scripts/audit_edge_seo.py \
+            --policy static-analysis/templates/configs/edge-seo-policy.yaml \
+            --timeout "$AUDIT_TIMEOUT_SECONDS" \
+            --fail-on "$AUDIT_FAIL_ON" \
+            --output reports/edge-seo-audit-report.md \
+            --json-output reports/edge-seo-audit-report.json
+
+      - name: Publish report to job summary
+        if: always()
+        run: |
+          if [ -f reports/edge-seo-audit-report.md ]; then
+            cat reports/edge-seo-audit-report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload audit report artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: edge-seo-audit-report
+          path: |
+            reports/edge-seo-audit-report.md
+            reports/edge-seo-audit-report.json
+          retention-days: 30
+          if-no-files-found: warn

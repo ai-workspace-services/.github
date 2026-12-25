@@ -126,7 +126,7 @@ modules:
         path: /panel/agent
         label: 区域入口池
         description: 查看区域入口与 pool 数量
-        guard: {require_login: true, roles: [admin]}
+        guard: {require_login: true, roles: [admin, operator]}
         redirect: {unauthenticated: /login, forbidden: /panel}
         sidebar: {section: admin, order: 9}
         feature_flag:
@@ -234,7 +234,7 @@ modules:
         match: startsWith
         guard: {require_login: true, roles: [admin, operator]}
         redirect: {unauthenticated: /login, forbidden: /panel}
-        sidebar: {section: admin, order: 11, hidden: true}
+        sidebar: {section: admin, order: 11}
       - id: ops-billing-plans
         path: /panel/ops/billing/plans
         label: 套餐与订阅
@@ -242,7 +242,7 @@ modules:
         match: startsWith
         guard: {require_login: true, roles: [admin, operator]}
         redirect: {unauthenticated: /login, forbidden: /panel}
-        sidebar: {section: admin, order: 12, hidden: true}
+        sidebar: {section: admin, order: 12}
       - id: ops-billing-ledger
         path: /panel/ops/billing/ledger
         label: 账单与对账
@@ -250,7 +250,7 @@ modules:
         match: startsWith
         guard: {require_login: true, roles: [admin, operator]}
         redirect: {unauthenticated: /login, forbidden: /panel}
-        sidebar: {section: admin, order: 12, hidden: true}
+        sidebar: {section: admin, order: 13}
       - id: ops-audit
         path: /panel/ops/audit
         label: 审计与系统
@@ -258,7 +258,7 @@ modules:
         match: startsWith
         guard: {require_login: true, roles: [admin, operator]}
         redirect: {unauthenticated: /login, forbidden: /panel}
-        sidebar: {section: admin, order: 12, hidden: true}
+        sidebar: {section: admin, order: 14}
       - id: ops-system
         path: /panel/ops/system
         label: 系统管理
@@ -266,7 +266,7 @@ modules:
         match: startsWith
         guard: {require_login: true, roles: [admin, operator]}
         redirect: {unauthenticated: /login, forbidden: /panel}
-        sidebar: {section: admin, order: 12, hidden: true}
+        sidebar: {section: admin, order: 15}
       - id: ops-ai-bot-policy
         path: /panel/ops/ai-bot-policy
         label: AI Bot 与 SEO/GEO 策略
@@ -274,7 +274,7 @@ modules:
         match: startsWith
         guard: {require_login: true, roles: [admin, operator]}
         redirect: {unauthenticated: /login, forbidden: /panel}
-        sidebar: {section: admin, order: 12, hidden: true}
+        sidebar: {section: admin, order: 16}
       - id: ops-traffic-dispatch
         path: /panel/ops/traffic-dispatch
         label: 流量调度
@@ -282,7 +282,7 @@ modules:
         match: startsWith
         guard: {require_login: true, roles: [admin, operator]}
         redirect: {unauthenticated: /login, forbidden: /panel}
-        sidebar: {section: admin, order: 12, hidden: true}
+        sidebar: {section: admin, order: 17}
       - id: ops-tracing
         path: /panel/ops/tracing
         label: 链路追踪热开关
@@ -290,7 +290,7 @@ modules:
         match: startsWith
         guard: {require_login: true, roles: [admin]}
         redirect: {unauthenticated: /login, forbidden: /panel}
-        sidebar: {section: admin, order: 12, hidden: true}
+        sidebar: {section: admin, order: 18}
 
   - id: portal.builtin.infra
     owner_repo: ai-workspace-services/portal

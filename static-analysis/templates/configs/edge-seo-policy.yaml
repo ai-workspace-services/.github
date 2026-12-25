@@ -1,0 +1,231 @@
+# =============================================================================
+# Canonical Multi-Domain Edge, SEO/GEO & AI-Bot Governance Policy
+# =============================================================================
+# STRICT CONSTRAINT: Analyze-only / read-only.
+# - Consumed by `static-analysis/scripts/audit_edge_seo.py` and
+#   `static-analysis/templates/workflows/weekly-edge-seo-audit.yml`.
+# - NEVER mutates Cloudflare Dashboard, DNS records, WAF rules, or Workers.
+# =============================================================================
+
+schemaVersion: "1.0.0"
+mode: "analyze-only"
+readOnly: true
+
+defaults:
+  timeout_seconds: 10
+  probe_user_agent: "Shipyard-Edge-SEO-Audit/1.0"
+  forbidden_statuses:
+    - 308
+    - 404
+    - 500
+  required_anthropic_disallow_uas:
+    - "ClaudeBot"
+    - "Claude-SearchBot"
+    - "Claude-User"
+    - "Claude-Agent"
+  protected_search_and_ai_uas:
+    - "Googlebot"
+    - "Bingbot"
+    - "OAI-SearchBot"
+    - "ChatGPT-User"
+    - "PerplexityBot"
+    - "Perplexity-User"
+    - "Applebot"
+    - "DuckAssistBot"
+    - "GrokBot"
+    - "xAI-Bot"
+  expected_content_signal: "search=yes, ai-input=yes, ai-train=no"
+  cloudflare_managed_robots_markers:
+    - "As a condition of accessing this website"
+    - "Content Signals Policy"
+    - "Managed by Cloudflare"
+
+domains:
+  - domain: "svc.plus"
+    profile: "svc-plus-apex"
+    role: "Apex domain redirecting to canonical www.svc.plus"
+    home_url: "https://svc.plus/"
+    expected_home_statuses:
+      - 301
+      - 200
+    expected_redirect_location_prefix: "https://www.svc.plus"
+    robots_url: "https://svc.plus/robots.txt"
+    expected_robots_statuses:
+      - 200
+      - 301
+    allow_robots_redirect_to_host: "www.svc.plus"
+    robots_required: true
+    require_explicit_anthropic_disallow: true
+    require_content_signal: false
+    require_disallow_all: false
+    check_protected_ua_root_allow: true
+    require_x_robots_noindex: false
+    require_sitemap: false
+    sitemap_urls: []
+    expected_sitemap_directives: []
+    forbidden_statuses:
+      - 308
+      - 404
+      - 500
+
+  - domain: "www.svc.plus"
+    profile: "svc-plus"
+    role: "Core SaaS platform public homepage"
+    home_url: "https://www.svc.plus/"
+    expected_home_statuses:
+      - 200
+    robots_url: "https://www.svc.plus/robots.txt"
+    expected_robots_statuses:
+      - 200
+    robots_required: true
+    require_explicit_anthropic_disallow: true
+    require_content_signal: true
+    expected_content_signal: "search=yes, ai-input=yes, ai-train=no"
+    require_disallow_all: false
+    check_protected_ua_root_allow: true
+    require_x_robots_noindex: false
+    require_sitemap: true
+    sitemap_urls:
+      - "https://www.svc.plus/sitemap.xml"
+    expected_sitemap_directives:
+      - "https://www.svc.plus/sitemap.xml"
+    forbidden_statuses:
+      - 308
+      - 404
+      - 500
+
+  - domain: "console.svc.plus"
+    profile: "console"
+    role: "Shared SaaS web console and public docs/blogs feed"
+    home_url: "https://console.svc.plus/"
+    expected_home_statuses:
+      - 200
+      - 302
+      - 307
+    robots_url: "https://console.svc.plus/robots.txt"
+    expected_robots_statuses:
+      - 200
+    robots_required: true
+    require_explicit_anthropic_disallow: true
+    require_content_signal: true
+    expected_content_signal: "search=yes, ai-input=yes, ai-train=no"
+    require_disallow_all: false
+    check_protected_ua_root_allow: false
+    require_x_robots_noindex: false
+    require_sitemap: true
+    sitemap_urls:
+      - "https://console.svc.plus/blogs/sitemap.xml"
+    expected_sitemap_directives:
+      - "https://console.svc.plus/blogs/sitemap.xml"
+    forbidden_statuses:
+      - 308
+      - 404
+      - 500
+
+  - domain: "xconnect.svc.plus"
+    profile: "xconnect"
+    role: "XConnect online product public landing surface"
+    home_url: "https://xconnect.svc.plus/"
+    expected_home_statuses:
+      - 200
+    robots_url: "https://xconnect.svc.plus/robots.txt"
+    expected_robots_statuses:
+      - 200
+    robots_required: true
+    require_explicit_anthropic_disallow: true
+    require_content_signal: true
+    expected_content_signal: "search=yes, ai-input=yes, ai-train=no"
+    require_disallow_all: false
+    check_protected_ua_root_allow: true
+    require_x_robots_noindex: false
+    require_sitemap: true
+    sitemap_urls:
+      - "https://xconnect.svc.plus/sitemap.xml"
+    expected_sitemap_directives:
+      - "https://xconnect.svc.plus/sitemap.xml"
+    forbidden_statuses:
+      - 308
+      - 404
+      - 500
+
+  - domain: "accounts.svc.plus"
+    profile: "internal"
+    role: "Internal accounts/auth backend (non-indexable)"
+    home_url: "https://accounts.svc.plus/"
+    expected_home_statuses:
+      - 200
+      - 301
+      - 302
+      - 307
+      - 401
+      - 403
+    robots_url: "https://accounts.svc.plus/robots.txt"
+    expected_robots_statuses:
+      - 200
+    robots_required: true
+    require_explicit_anthropic_disallow: true
+    require_content_signal: false
+    require_disallow_all: true
+    require_x_robots_noindex: true
+    require_sitemap: false
+    sitemap_urls: []
+    expected_sitemap_directives: []
+    forbidden_statuses:
+      - 308
+      - 404
+      - 500
+
+  - domain: "xworktech.com"
+    profile: "brand"
+    role: "XWork Technologies LLC authoritative brand website"
+    home_url: "https://xworktech.com/"
+    expected_home_statuses:
+      - 200
+    robots_url: "https://xworktech.com/robots.txt"
+    expected_robots_statuses:
+      - 200
+    robots_required: true
+    require_explicit_anthropic_disallow: true
+    require_content_signal: true
+    expected_content_signal: "search=yes, ai-input=yes, ai-train=no"
+    require_disallow_all: false
+    check_protected_ua_root_allow: true
+    require_x_robots_noindex: false
+    require_sitemap: true
+    sitemap_urls:
+      - "https://xworktech.com/sitemap.xml"
+      - "https://xworktech.com/docs/sitemap.xml"
+    expected_sitemap_directives:
+      - "https://xworktech.com/sitemap.xml"
+      - "https://xworktech.com/docs/sitemap.xml"
+    forbidden_statuses:
+      - 308
+      - 404
+      - 500
+
+  - domain: "xworkmate.com"
+    profile: "xworkmate-brand"
+    role: "XWorkmate product brand domain"
+    home_url: "https://xworkmate.com/"
+    expected_home_statuses:
+      - 200
+      - 301
+    robots_url: "https://xworkmate.com/robots.txt"
+    expected_robots_statuses:
+      - 200
+    robots_required: true
+    require_explicit_anthropic_disallow: true
+    require_content_signal: true
+    expected_content_signal: "search=yes, ai-input=yes, ai-train=no"
+    require_disallow_all: false
+    check_protected_ua_root_allow: true
+    require_x_robots_noindex: false
+    require_sitemap: true
+    sitemap_urls:
+      - "https://xworkmate.com/sitemap.xml"
+    expected_sitemap_directives:
+      - "https://xworkmate.com/sitemap.xml"
+    forbidden_statuses:
+      - 308
+      - 404
+      - 500

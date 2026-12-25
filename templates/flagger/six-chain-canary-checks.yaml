@@ -413,3 +413,29 @@ postPromotionSmoke:
       - "GET /api/account/service-readiness (guard against 502 cascade)"
       - "GET /api/account/usage/summary (verify cold & cached latency, guard against 504)"
       - "POST /api/billing/stripe/webhook (verify invalid signature rejection)"
+
+# Dual-plane post-success thorough cleanup contract (Cloud Run + prod-k3s-v6 Flagger).
+# 发布成功双平面彻底清理契约（Cloud Run 临时实例删除 + K3s Flagger 灰度副本归零校验）。
+postPromotionCleanup:
+  cloudRun:
+    workflow: ".github/workflows/reusable-canary-offload.yml"
+    cleanupAfterProbeDefault: true
+    immediateReaperInput: "service_filter=canary-<svc>-<shortsha>, force_immediate=true, dry_run=false"
+    safetyGuards:
+      - "Only deletes services with name prefix 'canary-' AND label 'managed-by=canary-offloader'."
+      - "Runs post-delete describe check confirming zero residual service/revisions."
+      - "Scheduled */15 orphan reaper enforces 90m hard ceiling if TTL label is missing or malformed."
+  k3sFlagger:
+    verifierScript: "scripts/verify_canary_cleanup.py"
+    invariants:
+      - "Canary.status.phase == 'Succeeded'"
+      - "Canary.status.canaryWeight == 0"
+      - "Target canary Deployment spec.replicas == 0 and status.readyReplicas == 0"
+    note: >-
+      Verifies zero leftover surge pods consume memory on prod-k3s-v6 (2 vCPU / 3.8Gi RAM).
+  observabilityBypassVerification:
+    provider: "Guance RUM + @cloudcare/gfeature-web / OFREP (zero-hardcoded-binding)"
+    defaultState: "disabled (zero scripts, zero network requests)"
+    note: >-
+      Optional non-intrusive runtime-configured bypass verification before tearing down the canary lane.
+      Never commit appId, clientToken, or DataWay credentials to Git.

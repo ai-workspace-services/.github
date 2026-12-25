@@ -61,7 +61,12 @@ on:
         type: boolean
         default: true
       cleanup_after_probe:
-        description: "Immediately delete the ephemeral Cloud Run service after probes succeed (otherwise rely on ttl-expires-at + */15 reaper)"
+        description: "Immediately delete the ephemeral Cloud Run service after probes succeed (true by default for thorough cleanup; set false to retain for ttl-minutes observation window)"
+        required: false
+        type: boolean
+        default: true
+      purge_stale_same_service:
+        description: "During cleanup, also reap already-expired managed canary-<service_name>-* services carrying managed-by=canary-offloader"
         required: false
         type: boolean
         default: false
@@ -536,9 +541,11 @@ jobs:
           DRY_RUN: ${{ needs.validate-and-plan.outputs.dry_run }}
           GCP_PROJECT_ID: ${{ inputs.gcp_project_id }}
           GCP_REGION: ${{ inputs.gcp_region }}
+          SERVICE_NAME: ${{ inputs.service_name }}
           CANARY_SERVICE_NAME: ${{ needs.validate-and-plan.outputs.canary_service_name }}
           TTL_EXPIRES_AT: ${{ needs.validate-and-plan.outputs.ttl_expires_at }}
           PROBE_RESULT: ${{ needs.deploy-and-probe.result }}
+          PURGE_STALE_SAME_SERVICE: ${{ inputs.purge_stale_same_service }}
         run: |
           set -euo pipefail
           if [[ "$CANARY_SERVICE_NAME" != canary-* ]]; then
@@ -548,12 +555,81 @@ jobs:
           if [[ "$DRY_RUN" == "true" ]]; then
             echo "[dry-run] reason=probe_${PROBE_RESULT} ttl_expires_at=${TTL_EXPIRES_AT}"
             echo "[dry-run] gcloud run services delete '${CANARY_SERVICE_NAME}' --project='${GCP_PROJECT_ID}' --region='${GCP_REGION}' --quiet"
+            echo "[dry-run] verify absent: ! gcloud run services describe '${CANARY_SERVICE_NAME}' --project='${GCP_PROJECT_ID}' --region='${GCP_REGION}'"
+            if [[ "$PURGE_STALE_SAME_SERVICE" == "true" ]]; then
+              echo "[dry-run] purge expired managed services matching prefix 'canary-${SERVICE_NAME}-' with label managed-by=canary-offloader"
+            fi
+            {
+              echo "### Mode A Ephemeral Canary Cleanup Verified (dry-run)"
+              echo "- Service: \`${CANARY_SERVICE_NAME}\` (reason: \`probe_${PROBE_RESULT}\`)"
+              echo "- Planned delete + post-delete absence check: \`ok\`"
+              echo "- Purge stale same-service expired canaries: \`${PURGE_STALE_SAME_SERVICE}\`"
+            } >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+
           gcloud run services delete "$CANARY_SERVICE_NAME" \
             --project="$GCP_PROJECT_ID" \
             --region="$GCP_REGION" \
             --quiet
+
+          # Strict post-delete absence confirmation (zero residual service/revisions).
+          if gcloud run services describe "$CANARY_SERVICE_NAME" \
+            --project="$GCP_PROJECT_ID" \
+            --region="$GCP_REGION" \
+            --format='value(metadata.name)' >/dev/null 2>&1; then
+            echo "ERROR: ephemeral canary service still exists after delete: ${CANARY_SERVICE_NAME}" >&2
+            exit 1
+          fi
+
+          PURGED_STALE=0
+          if [[ "$PURGE_STALE_SAME_SERVICE" == "true" ]]; then
+            gcloud run services list \
+              --project="$GCP_PROJECT_ID" \
+              --region="$GCP_REGION" \
+              --format=json > /tmp/same-service-canaries.json
+            PURGED_STALE="$(python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          import time
+
+          project = os.environ["GCP_PROJECT_ID"]
+          region = os.environ["GCP_REGION"]
+          prefix = f"canary-{os.environ['SERVICE_NAME']}-"
+          current_name = os.environ["CANARY_SERVICE_NAME"]
+          now_epoch = int(time.time())
+          deleted = 0
+
+          with open("/tmp/same-service-canaries.json", encoding="utf-8") as fh:
+              services = json.load(fh)
+
+          for svc in services:
+              meta = svc.get("metadata") or {}
+              name = str(meta.get("name") or "")
+              labels = meta.get("labels") or {}
+              if name == current_name or not name.startswith(prefix):
+                  continue
+              if labels.get("managed-by") != "canary-offloader":
+                  continue
+              expires_raw = str(labels.get("ttl-expires-at") or "").strip()
+              if expires_raw.isdigit() and now_epoch >= int(expires_raw):
+                  subprocess.run(
+                      ["gcloud", "run", "services", "delete", name, f"--project={project}", f"--region={region}", "--quiet"],
+                      check=True,
+                  )
+                  deleted += 1
+          print(deleted)
+          PY
+          )"
+          fi
+
+          {
+            echo "### Mode A Ephemeral Canary Cleanup Verified"
+            echo "- Deleted service: \`${CANARY_SERVICE_NAME}\` (reason: \`probe_${PROBE_RESULT}\`)"
+            echo "- Post-delete absence check: \`verified (not found)\`"
+            echo "- Purged stale same-service expired canaries: \`${PURGED_STALE}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   ttl-handoff-note:
     name: Record TTL Reaper Handoff

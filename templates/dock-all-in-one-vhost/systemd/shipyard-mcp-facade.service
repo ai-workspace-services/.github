@@ -1,0 +1,58 @@
+[Unit]
+Description=Shipyard Core API v1 MCP Facade (Node 24 over Unix Domain Socket)
+Documentation=https://github.com/shipyard-kit/.github/tree/main/templates/dock-all-in-one-vhost
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=shipyard-edge
+Group=shipyard-edge
+
+# Runtime variables (zero plaintext secrets stored in this unit file).
+# Populate /etc/shipyard/dock.env with mode 0600 (root:shipyard-edge or LoadCredential).
+EnvironmentFile=-/etc/shipyard/dock.env
+Environment=NODE_ENV=production
+Environment=UNIX_SOCKET=/run/shipyard-edge/mcp-facade.sock
+Environment=CORE_API_BASE_URL=http://127.0.0.1:8080
+Environment=JWKS_URL=http://127.0.0.1:8080/.well-known/jwks.json
+Environment=JWKS_CACHE_TTL_SECONDS=300
+Environment=UPSTREAM_TIMEOUT_MS=8000
+Environment=MAX_BODY_BYTES=1048576
+
+# Optional systemd LoadCredential example (preferred for secret material):
+# LoadCredential=oidc-config:/etc/credstore/shipyard-oidc.env
+
+# Shared UDS directory mounted by Fluxgate (preserve across single-service restarts).
+RuntimeDirectory=shipyard-edge
+RuntimeDirectoryMode=0770
+RuntimeDirectoryPreserve=yes
+
+WorkingDirectory=/opt/shipyard/mcp-facade/edge-services/workers/mcp-facade
+ExecStart=/usr/bin/node src/entries/node.ts
+Restart=always
+RestartSec=3s
+TimeoutStopSec=15s
+
+# Resource ceiling aligned with 1C1G / 2C4G VPS budget.
+MemoryMax=96M
+MemoryHigh=80M
+TasksMax=64
+
+# Hardening
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/run/shipyard-edge
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+UMask=0007
+
+[Install]
+WantedBy=multi-user.target

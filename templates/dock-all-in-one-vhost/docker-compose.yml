@@ -1,0 +1,189 @@
+# Voyage `Dock` (All-in-One Vhost) — Single-Host Compose Blueprint
+#
+# Topology contract:
+#   - single_writer: true (one PostgreSQL 18 primary, zero multi-writer risk)
+#   - Zero Cloudflare / external CDN runtime dependency
+#   - Zero `:latest` tags; pin immutable release digests (`@sha256:...`) before PROD
+#   - Zero plaintext secrets; supply all credentials via `.env` (mode 0600) or secret manager
+#
+# Usage:
+#   cp .env.example .env   # replace all placeholder values and image digests
+#   chmod 0600 .env
+#   mkdir -p tls           # place api.crt / api.key or enable ACME in Fluxgatefile
+#   docker compose up -d
+#
+# Note on UDS socket permissions:
+#   `mcp-facade` runs as distroless `nonroot` (65532:65532) and sets socket mode 0660.
+#   Ensure `fluxgate` shares UID/GID 65532 or belongs to the same socket group.
+
+name: shipyard-dock
+
+services:
+  postgresql:
+    image: ${POSTGRES_IMAGE:-postgres:18.0-alpine}
+    restart: unless-stopped
+    mem_limit: ${POSTGRES_MEM_LIMIT:-512m}
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-shipyard}
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      # Keep PG18 data under /var/lib/postgresql/<major>/docker on a single mount.
+      PGDATA: /var/lib/postgresql/18/docker
+    volumes:
+      - pgdata:/var/lib/postgresql
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_buffers=${POSTGRES_SHARED_BUFFERS:-128MB}"
+      - "-c"
+      - "max_connections=${POSTGRES_MAX_CONNECTIONS:-60}"
+      - "-c"
+      - "work_mem=4MB"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - dock_internal
+    labels:
+      shipyard.topology: "dock"
+      shipyard.single_writer: "true"
+
+  accounts:
+    image: ${ACCOUNTS_IMAGE:-ghcr.io/shipyard-kit/accounts:v0.0.0-replace-with-pinned-release}
+    restart: unless-stopped
+    mem_limit: ${ACCOUNTS_MEM_LIMIT:-192m}
+    depends_on:
+      postgresql:
+        condition: service_healthy
+    environment:
+      PORT: "8080"
+      POSTGRES_DB: ${POSTGRES_DB:-shipyard}
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      DB_HOST: postgresql
+      DB_PORT: "5432"
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgresql:5432/${POSTGRES_DB:-shipyard}?sslmode=disable
+      AUTH_TOKEN_PUBLIC_TOKEN: ${AUTH_TOKEN_PUBLIC_TOKEN:?set AUTH_TOKEN_PUBLIC_TOKEN in .env}
+      AUTH_TOKEN_ACCESS_SECRET: ${AUTH_TOKEN_ACCESS_SECRET:?set AUTH_TOKEN_ACCESS_SECRET in .env}
+      AUTH_TOKEN_REFRESH_SECRET: ${AUTH_TOKEN_REFRESH_SECRET:?set AUTH_TOKEN_REFRESH_SECRET in .env}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?set INTERNAL_SERVICE_TOKEN in .env}
+      OAUTH_FRONTEND_URL: ${OAUTH_FRONTEND_URL:-https://api.example.invalid}
+      OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-true}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS --max-time 3 http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - dock_internal
+    labels:
+      shipyard.topology: "dock"
+      shipyard.layer: "core-services"
+      shipyard.single_writer: "true"
+
+  mcp-facade:
+    image: ${MCP_FACADE_IMAGE:-ghcr.io/shipyard-kit/mcp-facade:v0.0.0-replace-with-pinned-release}
+    restart: unless-stopped
+    mem_limit: ${MCP_FACADE_MEM_LIMIT:-96m}
+    user: "${EDGE_UID:-65532}:${EDGE_GID:-65532}"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      accounts:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      # Exact env var consumed by edge-services/workers/mcp-facade/src/entries/node.ts
+      UNIX_SOCKET: /run/shipyard-edge/mcp-facade.sock
+      CORE_API_BASE_URL: http://accounts:8080
+      JWKS_URL: http://accounts:8080/.well-known/jwks.json
+      OIDC_ISSUER: ${OIDC_ISSUER:-https://accounts.example.invalid}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-shipyard-core-v1}
+      JWKS_CACHE_TTL_SECONDS: ${JWKS_CACHE_TTL_SECONDS:-300}
+      UPSTREAM_TIMEOUT_MS: ${UPSTREAM_TIMEOUT_MS:-8000}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+      MAX_BODY_BYTES: ${MAX_BODY_BYTES:-1048576}
+    volumes:
+      - edge_uds:/run/shipyard-edge
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          const http = require('node:http');
+          const req = http.get({ socketPath: '/run/shipyard-edge/mcp-facade.sock', path: '/healthz', timeout: 3000 }, (res) => {
+            process.exit(res.statusCode === 200 ? 0 : 1);
+          });
+          req.on('error', () => process.exit(1));
+          req.on('timeout', () => { req.destroy(); process.exit(1); });
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - dock_internal
+    labels:
+      shipyard.topology: "dock"
+      shipyard.layer: "edge-services"
+
+  fluxgate:
+    image: ${FLUXGATE_IMAGE:-ghcr.io/shipyard-platform/fluxgate:v0.2.2}
+    restart: unless-stopped
+    mem_limit: ${FLUXGATE_MEM_LIMIT:-64m}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    depends_on:
+      accounts:
+        condition: service_healthy
+      mcp-facade:
+        condition: service_healthy
+    command: ["run", "--config", "/etc/fluxgate/Fluxgatefile"]
+    ports:
+      - "${HTTP_BIND_ADDR:-0.0.0.0:80}:80"
+      - "${HTTPS_BIND_ADDR:-0.0.0.0:443}:443"
+    environment:
+      OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-true}
+      # Optional ACME DNS-01 credentials (only needed if ACME block is enabled in Fluxgatefile)
+      # CF_API_TOKEN: ${CF_API_TOKEN:-}
+    volumes:
+      - ${FLUXGATE_CONFIG:-./Fluxgatefile.example}:/etc/fluxgate/Fluxgatefile:ro
+      - ${FLUXGATE_TLS_DIR:-./tls}:/etc/fluxgate/tls:ro
+      - fluxgate_acme:/var/lib/fluxgate/acme
+      - edge_uds:/run/shipyard-edge
+    healthcheck:
+      test: ["CMD", "fluxgate", "validate", "--strict-gitops", "--offline", "-c", "/etc/fluxgate/Fluxgatefile"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    networks:
+      - dock_internal
+    labels:
+      shipyard.topology: "dock"
+      shipyard.layer: "api-gateway"
+
+networks:
+  dock_internal:
+    driver: bridge
+
+volumes:
+  pgdata:
+  fluxgate_acme:
+  # In-memory tmpfs volume for zero-disk-wear Unix Domain Socket sharing between
+  # mcp-facade (65532:65532, socket mode 0660) and fluxgate.
+  edge_uds:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=4m,mode=0770,uid=${EDGE_UID:-65532},gid=${EDGE_GID:-65532}"

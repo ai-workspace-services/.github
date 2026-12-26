@@ -1,0 +1,112 @@
+# Voyage `Dock` (All-in-One Vhost) — Fluxgate API Gateway Configuration Example
+#
+# Validates offline with zero network I/O against `fluxgate` Stage G1 (`origin/main`):
+#   fluxgate validate --strict-gitops --offline -c templates/dock-all-in-one-vhost/Fluxgatefile.example
+#
+# Copy to `Fluxgatefile` and replace `api.example.invalid`, `accounts.example.invalid`,
+# and TLS paths before starting Fluxgate in production.
+#
+# Transport note for `/mcp` over UDS:
+#   - `edge-services/workers/mcp-facade/src/entries/node.ts` uses Node 24 `node:http`
+#     (HTTP/1.1 over Unix Domain Socket), so `unix//run/shipyard-edge/mcp-facade.sock`
+#     intentionally omits `versions h2c 2`.
+#   - If you replace `mcp-facade` with an `h2c`-capable runtime (e.g. `workerd` or a
+#     Go `h2c` server), switch the upstream to `unix+h2c//run/shipyard-edge/mcp-facade.sock`
+#     or add `transport http { versions h2c 2 }`.
+
+{
+    grace_period 15s
+    http_port 80
+    https_port 443
+    log {
+        level INFO
+    }
+    metrics 127.0.0.1:9102
+}
+
+api.example.invalid {
+    # Static TLS certificate mount (zero external CDN dependency).
+    # For automated ACME DNS-01 renewal, replace with an `acme` block referencing `env(...)`.
+    tls /etc/fluxgate/tls/api.crt /etc/fluxgate/tls/api.key
+
+    # -------------------------------------------------------------------------
+    # Stage G1 (active): Layer-1 Surface Guard + Layer-2 Offline OIDC JWKS
+    # -------------------------------------------------------------------------
+    # Blocks public ingress to /v1/internal/* and /v1/introspect with HTTP 403
+    # and Core API v1 Error Envelope (`code: "surface_forbidden"`).
+    surface_guard {
+        preset core_v1
+    }
+
+    # Verifies Authorization: Bearer <JWT> offline (RS256/ES256) against cached JWKS
+    # for Layer-2 /v1/* routes. Failures return HTTP 401 (`code: "unauthorized"`).
+    # Note: /mcp performs its own offline WebCrypto JWKS verification inside mcp-facade
+    # so unauthenticated CORS `OPTIONS /mcp` preflight requests succeed cleanly.
+    oidc_jwks {
+        jwks_url http://accounts:8080/.well-known/jwks.json
+        issuer https://accounts.example.invalid
+        audience shipyard-core-v1
+        cache_ttl 300s
+        clock_skew 30s
+        include_prefix /v1/
+        exclude_prefix /.well-known/ /healthz
+    }
+
+    # -------------------------------------------------------------------------
+    # Stage G2 (optional — uncomment once Fluxgate >= G2 is deployed)
+    # -------------------------------------------------------------------------
+    # rate_limit {
+    #     key tenant_route
+    #     rps 50
+    #     burst 100
+    #     prefix /v1/
+    #     max_entries 10000
+    # }
+    #
+    # error_envelope {
+    #     format core_v1
+    #     statuses 429 502 503 504
+    # }
+
+    # -------------------------------------------------------------------------
+    # Stage G3 (optional — uncomment once Fluxgate >= G3 is deployed)
+    # -------------------------------------------------------------------------
+    # otel_trace {
+    #     enabled true
+    #     sample_ratio 0.1
+    #     exclude_prefix /healthz /readyz /metrics
+    # }
+
+    # -------------------------------------------------------------------------
+    # Route dispatch (Caddy mutually-exclusive handle semantics)
+    # -------------------------------------------------------------------------
+    @public_discovery {
+        path /.well-known/jwks.json /healthz
+    }
+    handle @public_discovery {
+        reverse_proxy http://accounts:8080
+    }
+
+    @mcp {
+        path /mcp /mcp/*
+    }
+    handle @mcp {
+        # Plain HTTP/1.1 over shared Unix Domain Socket (Node 24 `node:http`).
+        # For h2c-capable upstreams, add:
+        #   transport http {
+        #       versions h2c 2
+        #   }
+        reverse_proxy unix//run/shipyard-edge/mcp-facade.sock
+    }
+
+    @core_v1 {
+        path /v1/*
+    }
+    handle @core_v1 {
+        reverse_proxy http://accounts:8080
+    }
+
+    handle {
+        reverse_proxy http://accounts:8080
+    }
+}

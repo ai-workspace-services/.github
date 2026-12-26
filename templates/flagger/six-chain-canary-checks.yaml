@@ -70,6 +70,9 @@ parameters:
   CONTROLLER_CANARY_URL:
     description: Internal base URL for xconnect-controller canary Service.
     example: "http://web-saas-xconnect-controller-canary.${NAMESPACE}"
+  MCP_FACADE_CANARY_URL:
+    description: Optional internal base URL for edge-services/workers/mcp-facade canary Service (Track D.2).
+    example: "http://web-saas-mcp-facade-canary.${NAMESPACE}"
 
 # Canonical 6-chain coverage map (pre-rollout vs rollout vs post-promotion).
 # 六大核心链路检查点映射（区分 accounts 与 console BFF 会话语义）。
@@ -380,6 +383,28 @@ webhooks:
         cmd: >-
           curl -fsS --max-time 5 ${CONTROLLER_CANARY_URL}/readyz >/dev/null &&
           test "$(curl -sS --max-time 4 -o /dev/null -w '%{http_code}' ${CONTROLLER_CANARY_URL}/api/agent-server/v1/nodes)" = 401
+
+  # Optional Track D.2 webhooks for edge-services/workers/mcp-facade (secret-free & side-effect-free).
+  # Embed only when deploying mcp-facade into Kubernetes / Flagger.
+  mcpFacade:
+    - name: mcp-facade-pre-rollout-probe
+      type: pre-rollout
+      url: "${LOADTESTER_URL}"
+      timeout: 15s
+      metadata:
+        type: bash
+        cmd: >-
+          curl -fsS --max-time 3 ${MCP_FACADE_CANARY_URL}/healthz | grep -q '"tools":9' &&
+          test "$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' ${MCP_FACADE_CANARY_URL}/mcp)" = 401
+    - name: mcp-facade-rollout-probe
+      type: rollout
+      url: "${LOADTESTER_URL}"
+      timeout: 15s
+      metadata:
+        type: bash
+        cmd: >-
+          curl -fsS --max-time 4 ${MCP_FACADE_CANARY_URL}/healthz | grep -q '"status":"ok"' &&
+          curl -sS --max-time 4 -X POST -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' ${MCP_FACADE_CANARY_URL}/mcp | grep -q '"code":"unauthorized"'
 
 # Post-promotion authenticated smoke checks (run externally AFTER Canary reaches Succeeded).
 # 晋级后认证冒烟清单（严禁放入 Flagger Webhook，需使用受控沙盒/测试凭据执行）。

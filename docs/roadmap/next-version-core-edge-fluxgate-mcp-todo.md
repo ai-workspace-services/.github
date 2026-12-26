@@ -3,7 +3,7 @@
 
 - **Baseline Snapshot（基线快照）**: [`v2026.12.25`](../releases/v2026.12.25.md)
 - **Target Architecture Whitepaper（配套目标架构白皮书）**: `shipyard-kit/knowledge` → `docs/reference/shipyard-next-core-edge-fluxgate-mcp-whitepaper.zh.md`
-- **Status（状态）**: `Target Planning & Engineering TODO`（规划目标与待办清单，未勾选项代表待实施/待验收）
+- **Status（状态）**: `In Progress (updated 2026-12-26)`（Track A、Track B.1–B.3/B.5、Track C G1–G3 与 Track D.1 已合入主干；其余 `[ ]` 项待实施/待验收）
 
 ---
 
@@ -39,49 +39,49 @@
 
 ### Track A · Core API v1 `x-mcp` Single Source & Codegen (`shipyard-kit/accounts`)
 
-- [ ] **A1. Annotate all 16 operations in `api/openapi/core-v1.yaml` with `x-mcp`**
+- [x] **A1. Annotate all 16 operations in `api/openapi/core-v1.yaml` with `x-mcp`** — *Merged via [`shipyard-kit/accounts#432`](https://github.com/shipyard-kit/accounts/pull/432) (`1ac0ec8`)*
   - Expose (`expose: true`, `layer: client`, `mode: readonly`) exact **9** tools:
     `core_get_principal`, `core_list_tenants`, `core_list_tenant_members`, `core_list_catalog_products`, `core_get_catalog_product`, `core_list_catalog_capabilities`, `core_get_tenant_entitlements`, `core_check_tenant_entitlement` (`POST .../entitlements:check`), `core_list_tenant_audit_events`.
   - Block (`expose: false`) exact **7** operations:
     `getJWKS`, `switchTenant`, `introspectToken`, `grantEntitlement`, `revokeEntitlement`, `ingestUsageEvents`, `recordAuditEvent`.
-- [ ] **A2. Extend zero-dependency `cmd/corev1gen` with `-mcp-out sdk/mcp/core-v1-tools.gen.json`**
+- [x] **A2. Extend zero-dependency `cmd/corev1gen` with `-mcp-out sdk/mcp/core-v1-tools.gen.json`** — *Merged via [`shipyard-kit/accounts#432`](https://github.com/shipyard-kit/accounts/pull/432) (`1ac0ec8`)*
   - Resolve `#/components/parameters/*` and `#/components/schemas/*` into deterministic self-contained JSON Schema `tools[]` + declarative `httpBindings`.
   - Enforce `--check` drift verification in CI alongside `types.gen.go` and `core-v1.gen.ts`.
-- [ ] **A3. Add fail-closed compile-time guardrails & unit tests in `cmd/corev1gen`**
+- [x] **A3. Add fail-closed compile-time guardrails & unit tests in `cmd/corev1gen`** — *Merged via [`shipyard-kit/accounts#432`](https://github.com/shipyard-kit/accounts/pull/432) (`1ac0ec8`)*
   - Fail build if any `/v1/internal/*`, `/.well-known/*`, `/v1/introspect`, or `/switch` path sets `x-mcp.expose: true`, if any operation omits `x-mcp`, if `BearerOIDC` security is missing on an exposed tool, or if forbidden commercial/protocol fields (`stripe_price_id`, `apple_product_id`, etc.) appear.
 
 ### Track B · Portable `edge-services` Rigging & `mcp-facade` (`shipyard-kit/accounts` / `edge-gateway` / `portal`)
 
 > **Default Placement (`D1`)**: Bootstrap inside `shipyard-kit/accounts/edge-services/workers/mcp-facade/` so `corev1gen --check` and `mcp-facade` tests run atomically against `../../sdk/mcp/core-v1-tools.gen.json`; extract shared packages to `edge-shared` once consumed by 2+ repositories.
 
-- [ ] **B1. Define `edge-services/shared/runtime-rigging` minimal TypeScript interfaces**
+- [x] **B1. Define `edge-services/shared/runtime-rigging` minimal TypeScript interfaces** — *Merged via [`shipyard-kit/accounts#433`](https://github.com/shipyard-kit/accounts/pull/433) (`99fe828`; placed in `edge-services/workers/mcp-facade/src/rigging.ts`, ready to extract to `edge-shared` once 2+ repos consume it)*
   - Standardize `EdgeEnv`, `KVPort` (in-memory LRU default + optional KV/Valkey adapter), and Web Standards `fetch(req, env)` entrypoint signature with zero `cloudflare:*` imports in `src/`.
-- [ ] **B2. Implement `edge-services/workers/mcp-facade` core & 3 thin runtime entries**
+- [x] **B2. Implement `edge-services/workers/mcp-facade` core & 3 thin runtime entries** — *Merged via [`shipyard-kit/accounts#433`](https://github.com/shipyard-kit/accounts/pull/433) (`99fe828`)*
   - Core (`src/`): MCP Streamable HTTP (`POST /mcp`: `initialize`, `ping`, `tools/list`, `tools/call`), offline `crypto.subtle` JWKS JWT verification with ETag/TTL cache, zero S2S secret storage (passthrough caller `BearerOIDC`), W3C `traceparent`/`baggage` + `X-Request-Id` propagation, `/v1/internal/*` hard block, and Core API v1 Unified Error Envelope normalization.
   - Entries: `entries/cloudflare.ts` + `wrangler.jsonc`; `entries/node.ts` (supporting both `PORT` TCP and `UNIX_SOCKET` UDS for `Fluxgate`) + Node 24 `Dockerfile`; `workerd.capnp` for self-hosted `workerd`.
-- [ ] **B3. Author cross-runtime test suite (`mcp-facade.test.ts`)**
+- [x] **B3. Author cross-runtime test suite (`mcp-facade.test.ts`)** — *Merged via [`shipyard-kit/accounts#433`](https://github.com/shipyard-kit/accounts/pull/433) (`99fe828`, Node 24 `node:test` 7/7 passing)*
   - Verify `401` on missing/invalid JWT, exact 9-tool `tools/list` output, `tools/call` path/query/body binding & upstream error envelope passthrough, Layer-3 path rejection, and UDS listener startup.
 - [ ] **B4. Compose ecosystem read-only MCP manifests (`content-service` & `distribution`)**
   - Export `docs_search` / `docs_read` (`content-service`) and `distribution_get_latest` / `distribution_get_install_cmd` (`distribution`) in compatible `*-tools.gen.json` format for multi-manifest composition in `mcp-facade`.
-- [ ] **B5. Integrate MCP surface drift audit (`shipyard-kit/portal` & `shipyard-kit/.github`)**
+- [x] **B5. Integrate MCP surface drift audit (`shipyard-kit/portal` & `shipyard-kit/.github`)** — *Scanner & tests merged via [`shipyard-kit/portal#689`](https://github.com/shipyard-kit/portal/pull/689) (`1415b1a4`, 16/16 pass, 0 MCP drifts against `accounts` `99fe828`; `weekly-surface-audit.yml` scheduled run follow-up pending)*
   - Update `portal/scripts/discover-surface-inventory.mjs` and `weekly-surface-audit.yml` to audit `core-v1-tools.gen.json` and fail/alert if any Layer-1 Cookie BFF or Layer-3 S2S route leaks into MCP exposure.
 
 ### Track C · `Fluxgate` Lightweight Extensible API Gateway Evolution (`shipyard-platform/fluxgate`)
 
-- [ ] **C1. Stage `G1` — Declarative Surface Guard & Native Offline JWKS Auth (`surface_guard` + `oidc_jwks`)**
+- [x] **C1. Stage `G1` — Declarative Surface Guard & Native Offline JWKS Auth (`surface_guard` + `oidc_jwks`)** — *Merged via [`shipyard-platform/fluxgate#28`](https://github.com/shipyard-platform/fluxgate/pull/28) (`c963687`, 70/70 tests + dual-arch CI green)*
   - Block public ingress to `/v1/internal/*` and `/v1/introspect` in `Fluxgatefile`; add lock-free `ArcSwap`-cached JWKS verification for Layer-2 `BearerOIDC` routes in Rust.
-- [ ] **C2. Stage `G2` — Lock-Free Tenant Rate Limiting & Unified Error Envelope (`rate_limit` + `error_envelope`)**
+- [x] **C2. Stage `G2` — Lock-Free Tenant Rate Limiting & Unified Error Envelope (`rate_limit` + `error_envelope`)** — *Merged via [`shipyard-platform/fluxgate#29`](https://github.com/shipyard-platform/fluxgate/pull/29) (`676f8d7`, 82/82 default + 83/83 `--features apm` + dual-arch CI green)*
   - Enforce token-bucket rate limits per IP / `tenant_id` / route prefix and emit Core API v1 JSON Error Envelopes (`{ error: { code, message, retryable, request_id } }`) instead of plain HTML/text gateway errors.
-- [ ] **C3. Stage `G3` — Bounded OTLP First-Hop Tracing (`otel_trace`)**
+- [x] **C3. Stage `G3` — Bounded OTLP First-Hop Tracing (`otel_trace`)** — *Merged via [`shipyard-platform/fluxgate#29`](https://github.com/shipyard-platform/fluxgate/pull/29) (`676f8d7`, Cargo feature `apm`)*
   - Mint/propagate `X-Request-Id` and W3C `traceparent`/`baggage` with bounded async OTLP export and `OTEL_SDK_DISABLED=true` zero-overhead bypass.
 - [ ] **C4. Stage `G4` — Native Declarative OpenAPI-to-MCP Bridge (`openapi_mcp_bridge`)**
   - Allow `Fluxgate` to load `core-v1-tools.gen.json` directly on ultra-lean `1C1G` nodes to serve `POST /mcp` (`tools/list`, `tools/call`) → `/v1/*` without spawning an external JS/V8 runtime when desired.
 
 ### Track D · Five-Topology Delivery Templates & Cutover Drills (`shipyard-platform/gitops` & `playbooks` & `shipyard-kit/.github`)
 
-- [ ] **D1. `Dock` (All-in-One Vhost) Compose / systemd Blueprint**
+- [x] **D1. `Dock` (All-in-One Vhost) Compose / systemd Blueprint** — *Merged via [`shipyard-kit/.github#88`](https://github.com/shipyard-kit/.github/pull/88) (`3060e71`, `templates/dock-all-in-one-vhost/`)*
   - Package single-host `Fluxgate` (ACME + API Gateway) + UDS-mounted `edge-services` + Go `core-services` + PostgreSQL; verify full offline/no-Cloudflare operation including `/mcp` within a `1C1G`/`2C4G` memory budget.
-- [ ] **D2. `Fleet` (All-in-K8s) Helm & Six-Chain Canary Integration**
+- [ ] **D2. `Fleet` (All-in-K8s) Helm & Six-Chain Canary Integration** — *Template probes added in `templates/flagger/six-chain-canary-checks.yaml` (optional `mcpFacade` pre-rollout/rollout checks); Helm / GitOps live cluster promotion still pending*
   - Add `mcp-facade` OCI workload option to Helm / GitOps manifests and extend `templates/flagger/six-chain-canary-checks.yaml` with secret-free `/mcp` health/protocol smoke probes.
 - [ ] **D3. `Fleet + Self-Edge` Regional Node Rollout Drill**
   - Validate regional `Fluxgate` + Vault CAS shared TLS + local UDS `edge-services` static/JWKS/MCP offload while verifying mutating requests pin strictly to the central single-writer PostgreSQL plane.

@@ -1,0 +1,60 @@
+[Unit]
+Description=Fluxgate Lightweight API Gateway & TLS Entrypoint (Voyage Dock)
+Documentation=https://github.com/shipyard-platform/fluxgate
+After=network-online.target shipyard-mcp-facade.service
+Wants=network-online.target shipyard-mcp-facade.service
+
+[Service]
+Type=simple
+User=fluxgate
+Group=shipyard-edge
+
+# Runtime variables (zero plaintext secrets stored in this unit file).
+# Use `env(...)` or Vault KV v2 references in Fluxgatefile for any ACME/DNS credentials.
+EnvironmentFile=-/etc/shipyard/dock.env
+Environment=OTEL_SDK_DISABLED=true
+
+# Optional systemd LoadCredential example for ACME/Vault tokens:
+# LoadCredential=fluxgate-secrets:/etc/credstore/fluxgate.env
+
+# Shared UDS directory with shipyard-mcp-facade (preserve across restarts).
+RuntimeDirectory=shipyard-edge
+RuntimeDirectoryMode=0770
+RuntimeDirectoryPreserve=yes
+
+StateDirectory=fluxgate
+StateDirectoryMode=0750
+
+ExecStart=/usr/local/bin/fluxgate run --config /etc/fluxgate/Fluxgatefile
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=3s
+TimeoutStopSec=20s
+
+# Resource ceiling aligned with 1C1G / 2C4G VPS budget.
+MemoryMax=64M
+MemoryHigh=48M
+TasksMax=128
+
+# Allow binding ports 80/443 without running as root.
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+
+# Hardening
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=/etc/fluxgate
+ReadWritePaths=/run/shipyard-edge /var/lib/fluxgate
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target
